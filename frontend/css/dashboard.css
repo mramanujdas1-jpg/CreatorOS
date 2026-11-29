@@ -1,0 +1,26 @@
+/* dashboard.css: layout used inside the creator and seller workspaces. */
+.page-head { margin-bottom: var(--space-5); }
+.page-head h1 { font-size: var(--text-2xl); }
+.page-head__intro { margin-top: var(--space-2); color: var(--text-muted); max-width: 40rem; }
+.panel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--space-3); }
+.panel-stack { display: grid; gap: var(--space-3); }
+
+/* Automation page */
+.toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: var(--space-2); }
+.list { list-style: none; display: grid; }
+.row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: flex-start; justify-content: space-between; padding: 0.8rem 0; border-bottom: 1px solid var(--border); }
+.row:last-child { border-bottom: 0; }
+.row__main { flex: 1 1 14rem; min-width: 0; }
+.row__title { font-weight: 500; }
+.row--unread .row__title { font-weight: 600; }
+.row--unread { box-shadow: inset 3px 0 0 var(--accent); padding-left: 0.8rem; }
+.row__meta { color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.row .toolbar { margin: 0; }
+.btn-sm { min-height: 2.25rem; padding: 0.3rem 0.8rem; font-size: var(--text-sm); }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.form-grid .field { margin-bottom: 0; }
+.days { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.days label { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.6rem; border: 1px solid var(--border-strong); border-radius: 7px; font-size: var(--text-sm); }
+.days input { accent-color: var(--accent); }
+textarea.input { min-height: 5rem; resize: vertical; }
+select.input { appearance: auto; }

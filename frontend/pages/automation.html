@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Automation | CreatorOS</title>
+  <meta name="description" content="Set daily upload reminders, read your notifications and approve content before it is published.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FBF6EF">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body class="app" data-page="automation">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace">
+      <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      <nav class="sidebar__nav" id="sidebar-nav" aria-label="Workspace navigation"></nav>
+      <div class="sidebar__account" id="sidebar-account"></div>
+    </aside>
+    <div class="app-main">
+      <header class="topbar">
+        <button class="menu-toggle" type="button" data-menu-toggle="sidebar" aria-expanded="false" aria-controls="sidebar">
+          <span class="visually-hidden">Menu</span><span class="menu-toggle__bars" aria-hidden="true"></span>
+        </button>
+        <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      </header>
+      <main id="main" class="app-content">
+        <div class="page-head">
+          <h1>Automation</h1>
+          <p class="page-head__intro">CreatorOS reminds you when it is time to upload and asks for your approval before anything is published.</p>
+        </div>
+        <div class="panel-stack">
+        <section class="panel"><h2>Notifications</h2>
+          <div class="toolbar"><button class="btn btn-secondary btn-sm" type="button" id="notif-read-all">Mark all as read</button><button class="btn btn-secondary btn-sm" type="button" id="notif-enable">Turn on desktop alerts</button></div>
+          <p class="row__meta">Desktop alerts work while this page is open in a browser tab.</p>
+          <ul class="list" id="notif-list"></ul></section>
+        <section class="panel"><h2>Daily upload reminder</h2>
+          <form id="plan-form"><div class="form-grid">
+            <div class="field"><label for="plan-title">Name</label><input class="input" id="plan-title" type="text" value="Daily vlog" maxlength="100"></div>
+            <div class="field"><label for="plan-time">Time</label><input class="input" id="plan-time" type="time" value="18:00" required></div>
+            <div class="field"><label for="plan-tz">Time zone</label><select class="input" id="plan-tz"></select></div></div>
+            <div class="field"><span class="row__meta">Days</span><div class="days"><label><input type="checkbox" name="day" value="mon" checked> Mon</label><label><input type="checkbox" name="day" value="tue" checked> Tue</label><label><input type="checkbox" name="day" value="wed" checked> Wed</label><label><input type="checkbox" name="day" value="thu" checked> Thu</label><label><input type="checkbox" name="day" value="fri" checked> Fri</label><label><input type="checkbox" name="day" value="sat" checked> Sat</label><label><input type="checkbox" name="day" value="sun" checked> Sun</label></div></div>
+            <button class="btn btn-primary btn-sm" type="submit">Save reminder</button></form>
+          <ul class="list" id="plan-list"></ul></section>
+        <section class="panel"><h2>Review queue</h2>
+          <p class="row__meta">Nothing is published until you approve it here.</p>
+          <form id="draft-form"><div class="form-grid">
+            <div class="field"><label for="draft-title">Title</label><input class="input" id="draft-title" type="text" maxlength="150" required></div>
+            <div class="field"><label for="draft-platform">Platform</label><select class="input" id="draft-platform"><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option></select></div></div>
+            <div class="field"><label for="draft-caption">Caption</label><textarea class="input" id="draft-caption" maxlength="2000"></textarea></div>
+            <button class="btn btn-primary btn-sm" type="submit">Add to review queue</button></form>
+          <ul class="list" id="draft-list"></ul>
+          <p class="dev-note">Development note: items are added by hand for now. Once video editing is built, finished videos will arrive here automatically. Approved items wait here because publishing needs a connected account.</p></section>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div class="scrim" data-menu-scrim></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

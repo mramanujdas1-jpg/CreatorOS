@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Content studio | CreatorOS</title>
+  <meta name="description" content="Write captions and scripts and plan your content calendar in the CreatorOS content studio.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FBF6EF">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body class="app" data-page="content-studio">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace">
+      <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      <nav class="sidebar__nav" id="sidebar-nav" aria-label="Workspace navigation"></nav>
+      <div class="sidebar__account" id="sidebar-account"></div>
+    </aside>
+    <div class="app-main">
+      <header class="topbar">
+        <button class="menu-toggle" type="button" data-menu-toggle="sidebar" aria-expanded="false" aria-controls="sidebar">
+          <span class="visually-hidden">Menu</span><span class="menu-toggle__bars" aria-hidden="true"></span>
+        </button>
+        <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      </header>
+      <main id="main" class="app-content">
+        <div class="page-head">
+          <h1>Content studio</h1>
+          <p class="page-head__intro">Write captions, scripts and hashtags, and plan when to post them.</p>
+        </div>
+        <div class="panel-grid">
+        <section class="panel">
+          <h2>Content writer</h2>
+          <div class="empty">
+            <p class="empty__title">Not available yet</p>
+            <p class="empty__text">The writer will generate captions, scripts, titles and hashtags for the platform and tone you choose.</p>
+          </div>
+          <p class="dev-note">Development note: the content writer is built in Phase 7.</p>
+        </section>
+        <section class="panel">
+          <h2>Content calendar</h2>
+          <div class="empty">
+            <p class="empty__title">No drafts or scheduled posts</p>
+            <p class="empty__text">Drafts and scheduled posts will appear on a weekly or monthly calendar.</p>
+          </div>
+          <p class="dev-note">Development note: the content calendar is built in Phase 5.</p>
+        </section>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div class="scrim" data-menu-scrim></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

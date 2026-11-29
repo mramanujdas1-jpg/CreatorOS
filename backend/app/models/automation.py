@@ -1,0 +1,47 @@
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..database import Base
+from .user import utcnow
+
+
+class ReminderPlan(Base):
+    """A repeating upload reminder, for example a daily vlog at 18:00 in the user's time zone."""
+    __tablename__ = "reminder_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(100))
+    time_of_day: Mapped[str] = mapped_column(String(5))   # "HH:MM"
+    days: Mapped[str] = mapped_column(String(40))         # "mon,tue,wed"
+    timezone: Mapped[str] = mapped_column(String(64))     # IANA name such as "Asia/Kolkata"
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_fired_on: Mapped[str | None] = mapped_column(String(10), nullable=True)  # local date, so it fires once a day
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(150))
+    body: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class ContentDraft(Base):
+    """Something waiting for the creator's yes or no before it may be published."""
+    __tablename__ = "content_drafts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(150))
+    caption: Mapped[str] = mapped_column(String(2000), default="")
+    platform: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), default="pending_approval")  # pending_approval, approved, rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

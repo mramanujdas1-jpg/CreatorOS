@@ -1,0 +1,41 @@
+/* global.css: fonts, base typography, links, focus styles and small utilities. */
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/assets/fonts/instrument-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("/assets/fonts/instrument-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Sans"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("/assets/fonts/instrument-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("/assets/fonts/fraunces-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("/assets/fonts/fraunces-latin-700-normal.woff2") format("woff2"); }
+
+body { font-family: var(--font); font-size: var(--text-base); background: var(--bg); color: var(--text); }
+
+h1, h2 { font-family: var(--font-display); }
+h1 { font-size: var(--text-3xl); line-height: 1.12; font-weight: 600; letter-spacing: -0.02em; }
+h2 { font-size: var(--text-2xl); line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
+h3 { font-size: var(--text-lg); line-height: 1.3; font-weight: 600; }
+
+a { color: var(--accent-text); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+a:hover { color: var(--text); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.container { width: 100%; max-width: var(--content-max); margin-inline: auto; padding-inline: var(--gutter); }
+.muted { color: var(--text-muted); }
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: absolute; left: var(--space-2); top: -4rem; z-index: 200;
+  padding: 0.6rem 1rem; background: var(--accent); color: var(--accent-ink);
+  border-radius: var(--radius); text-decoration: none; font-weight: 500;
+}
+.skip-link:focus { top: var(--space-2); color: var(--accent-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

@@ -1,0 +1,34 @@
+/* responsive.css: loaded last. One main breakpoint at 900px for navigation, smaller steps for grids. */
+
+@media (max-width: 900px) {
+  :root { --gutter: 1.25rem; --space-7: 3.25rem; }
+
+  /* Public navigation becomes a dropdown opened by the menu button */
+  .menu-toggle { display: inline-flex; }
+  .site-nav { display: none; position: absolute; top: 100%; left: 0; right: 0; z-index: 20; flex-direction: column;
+    align-items: stretch; gap: 0; padding: var(--space-2) var(--gutter) var(--space-3);
+    background: var(--surface); border-bottom: 1px solid var(--border); }
+  .site-nav.is-open { display: flex; }
+  .site-nav a:not(.btn) { padding: 0.8rem 0; border-bottom: 1px solid var(--border); font-size: var(--text-base); }
+  .site-nav .btn { margin-top: var(--space-2); }
+
+  .hero__grid, .two-col { grid-template-columns: minmax(0, 1fr); }
+  .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* App sidebar becomes a drawer */
+  .app-shell { display: block; }
+  .topbar { display: flex; position: sticky; top: 0; z-index: 30; }
+  .sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 50; width: min(18rem, 85vw); height: 100%;
+    transform: translateX(-100%); visibility: hidden; transition: transform 0.2s ease, visibility 0s linear 0.2s; }
+  .sidebar.is-open { transform: none; visibility: visible; transition: transform 0.2s ease; }
+  .app.has-open-menu { overflow: hidden; }
+  .app.has-open-menu .scrim { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.6); }
+}
+
+@media (max-width: 640px) {
+  .spec-list__row { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
+  .footer-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero__actions .btn { flex: 1 1 100%; }
+  .toast-region { left: var(--space-2); right: var(--space-2); bottom: var(--space-2); justify-items: stretch; }
+  .toast { max-width: none; }
+}

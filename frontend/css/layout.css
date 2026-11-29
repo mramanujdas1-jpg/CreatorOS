@@ -1,0 +1,66 @@
+/* layout.css: page structure. Public site (header, sections, footer) and the app shell (sidebar, content). */
+
+/* Logo, used on both public and app pages */
+.logo { display: inline-flex; align-items: center; gap: 0.6rem; font-family: var(--font-display); font-weight: 700; font-size: 1.3rem;
+  color: var(--text); text-decoration: none; letter-spacing: -0.01em; }
+.logo:hover { color: var(--text); }
+.logo__mark { width: 2rem; height: 2rem; flex: none; }
+.logo__text b { color: var(--accent-text); font-weight: 700; }
+
+/* Public header */
+.site-header { position: relative; border-bottom: 1px solid var(--border); background: var(--bg); }
+.site-header__inner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--header-h); }
+.site-nav { display: flex; align-items: center; gap: var(--space-4); }
+.site-nav a:not(.btn) { color: var(--text-muted); text-decoration: none; font-size: var(--text-sm); padding-block: 0.5rem; }
+.site-nav a:not(.btn):hover, .site-nav a[aria-current="page"]:not(.btn) { color: var(--text); }
+
+/* Public sections */
+.section { padding-block: var(--space-7); }
+.section + .section { border-top: 1px solid var(--border); }
+.section__intro { max-width: 40rem; margin-top: var(--space-2); color: var(--text-muted); }
+.section__body { margin-top: var(--space-5); }
+
+.hero { padding-block: var(--space-7) var(--space-7); }
+.hero__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: var(--space-5); align-items: center; }
+.hero__lead { margin-top: var(--space-3); font-size: var(--text-lg); color: var(--text-muted); max-width: 36rem; }
+.hero__note { margin-top: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); max-width: 36rem; }
+.hero__actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: var(--space-4); }
+
+.two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+
+/* Auth pages */
+.auth { padding-block: var(--space-6) var(--space-7); }
+.auth__box { width: 100%; max-width: 28rem; margin-inline: auto; }
+.auth__title { margin-bottom: var(--space-1); font-size: var(--text-2xl); }
+.auth__intro { color: var(--text-muted); margin-bottom: var(--space-4); }
+.auth__switch { margin-top: var(--space-4); color: var(--text-muted); font-size: var(--text-sm); }
+
+/* Public footer */
+.site-footer { border-top: 1px solid var(--border); padding-block: var(--space-5); background: var(--surface); }
+.footer-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: var(--space-4); }
+.footer-title { font-size: var(--text-sm); font-weight: 500; margin-bottom: var(--space-2); color: var(--text); }
+.footer-list { list-style: none; display: grid; gap: 0.4rem; }
+.footer-list a { color: var(--text-muted); text-decoration: none; font-size: var(--text-sm); }
+.footer-list a:hover { color: var(--text); }
+.footer-about { color: var(--text-muted); font-size: var(--text-sm); margin-top: var(--space-2); max-width: 22rem; }
+.footer-bottom { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-sm); }
+
+/* App shell: sidebar on the left, content on the right */
+.app-shell { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100vh; }
+.sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column;
+  gap: var(--space-4); padding: var(--space-4) var(--space-3); background: var(--surface); border-right: 1px solid var(--border); }
+.sidebar__nav { display: grid; gap: 0.15rem; }
+.sidebar__nav a { display: block; padding: 0.55rem 0.75rem; border-radius: var(--radius); color: var(--text-muted);
+  text-decoration: none; font-size: var(--text-sm); }
+.sidebar__nav a:hover { background: var(--surface-raised); color: var(--text); }
+.sidebar__nav a[aria-current="page"] { background: var(--surface-raised); color: var(--text); box-shadow: inset 3px 0 0 var(--accent); }
+.sidebar__account { margin-top: auto; display: grid; gap: 0.25rem; padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.sidebar__account-name { font-weight: 500; overflow-wrap: anywhere; }
+.sidebar__account-role { color: var(--text-muted); font-size: var(--text-sm); margin-bottom: var(--space-2); }
+.app:not(.is-ready) .app-shell, .app:not(.is-ready) .scrim { visibility: hidden; }
+
+.app-main { min-width: 0; }
+.topbar { display: none; align-items: center; gap: var(--space-2); min-height: var(--header-h); padding-inline: var(--gutter);
+  background: var(--bg); border-bottom: 1px solid var(--border); }
+.scrim { display: none; }
+.app-content { max-width: var(--content-max); padding: var(--space-5) var(--gutter) var(--space-7); }

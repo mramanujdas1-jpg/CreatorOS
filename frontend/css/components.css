@@ -1,0 +1,109 @@
+/* components.css: reusable pieces. Buttons, forms, panels, empty states, toasts, menu button, lists, legal text. */
+
+/* Buttons. Radius comes from --radius (small, not pill shaped). */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem;
+  padding: 0.6rem 1.1rem; border: 1px solid transparent; border-radius: var(--radius); font-weight: 500;
+  line-height: 1.2; text-decoration: none; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+.btn-primary { background: var(--accent); color: var(--accent-ink); }
+.btn-primary:hover { background: var(--accent-hover); color: var(--accent-ink); }
+.btn-secondary { background: transparent; border-color: var(--border-strong); color: var(--text); }
+.btn-secondary:hover { background: var(--surface-raised); color: var(--text); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.btn-block { width: 100%; }
+
+/* Mobile menu button (three bars drawn with CSS, no icon font or emoji) */
+.menu-toggle { display: none; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem;
+  background: transparent; border: 1px solid var(--border-strong); border-radius: var(--radius); color: var(--text); }
+.menu-toggle:hover { background: var(--surface-raised); }
+.menu-toggle__bars, .menu-toggle__bars::before, .menu-toggle__bars::after {
+  display: block; width: 1.15rem; height: 2px; background: currentColor; transition: transform 0.15s, opacity 0.15s; }
+.menu-toggle__bars { position: relative; }
+.menu-toggle__bars::before, .menu-toggle__bars::after { content: ""; position: absolute; left: 0; }
+.menu-toggle__bars::before { top: -0.35rem; }
+.menu-toggle__bars::after { top: 0.35rem; }
+.menu-toggle[aria-expanded="true"] .menu-toggle__bars { background: transparent; }
+.menu-toggle[aria-expanded="true"] .menu-toggle__bars::before { top: 0; transform: rotate(45deg); }
+.menu-toggle[aria-expanded="true"] .menu-toggle__bars::after { top: 0; transform: rotate(-45deg); }
+
+/* Forms */
+.field { display: grid; gap: 0.4rem; margin-bottom: var(--space-3); }
+.field > label, .field > legend { font-size: var(--text-sm); font-weight: 500; }
+.field__hint { color: var(--text-muted); font-size: var(--text-sm); }
+.field__error { color: var(--danger); font-size: var(--text-sm); }
+.input { width: 100%; min-height: 2.75rem; padding: 0.6rem 0.8rem; background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius); color: var(--text); }
+.input:hover { border-color: var(--text-muted); }
+.input[aria-invalid="true"] { border-color: var(--danger); }
+fieldset.field { border: 0; padding: 0; min-width: 0; }
+.choice { display: flex; align-items: flex-start; gap: 0.65rem; font-size: var(--text-base); }
+.choice input { flex: none; width: 1.1rem; height: 1.1rem; margin-top: 0.25rem; accent-color: var(--accent); }
+.choice--boxed { padding: 0.8rem 0.9rem; border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; }
+.choice--boxed:hover { background: var(--surface); }
+.choice__title { display: block; font-weight: 500; }
+.choice__text { display: block; color: var(--text-muted); font-size: var(--text-sm); }
+.choice-group { display: grid; gap: 0.6rem; }
+
+/* Panels and empty states */
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; box-shadow: var(--shadow); }
+.panel > h2 { font-size: var(--text-xl); margin-bottom: var(--space-3); }
+.empty { padding: var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.empty__title { font-weight: 500; }
+.empty__text { color: var(--text-muted); margin-top: 0.25rem; }
+.empty .btn { margin-top: var(--space-3); }
+
+/* Development notes. Every element with this class is removed before launch (see launch_checklist.md). */
+.dev-note { margin-top: var(--space-3); padding-left: 0.75rem; border-left: 2px solid var(--border-strong);
+  color: var(--text-muted); font-size: var(--text-sm); }
+
+/* Lists */
+.spec-list { border-top: 1px solid var(--border); }
+.spec-list__row { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: var(--space-3);
+  padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
+.spec-list dt { font-weight: 500; }
+.spec-list dd { color: var(--text-muted); max-width: 42rem; margin: 0; }
+.plain-list { margin: var(--space-2) 0 0 1.1rem; display: grid; gap: 0.45rem; color: var(--text-muted); }
+
+/* Example workflow in the hero. The numbers are a real sequence. */
+.workflow { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.workflow__title { padding: 0.8rem 1rem; border-bottom: 1px solid var(--border); font-size: var(--text-sm); font-weight: 500; }
+.workflow__list { list-style: none; counter-reset: step; }
+.workflow__item { counter-increment: step; display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: 0.6rem;
+  padding: 0.85rem 1rem; border-bottom: 1px solid var(--border); }
+.workflow__item:last-child { border-bottom: 0; }
+.workflow__item::before { content: counter(step); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.workflow__item--gate { background: var(--surface-raised); box-shadow: inset 3px 0 0 var(--accent); }
+.workflow__name { font-weight: 500; display: block; }
+.workflow__detail { color: var(--text-muted); font-size: var(--text-sm); display: block; }
+
+/* Account rows on the Social accounts page */
+.account-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
+  padding-block: var(--space-3); border-bottom: 1px solid var(--border); }
+.account-row:first-child { padding-top: 0; }
+.account-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.account-row__name { font-weight: 500; }
+.account-row__status { color: var(--text-muted); font-size: var(--text-sm); }
+
+/* Legal pages */
+.prose { max-width: 44rem; line-height: 1.65; }
+.prose h1 { font-size: var(--text-3xl); margin-bottom: var(--space-2); }
+.prose h2 { font-size: var(--text-xl); margin-top: var(--space-5); margin-bottom: var(--space-2); }
+.prose p, .prose ul { margin-top: var(--space-2); }
+.prose ul { padding-left: 1.25rem; display: grid; gap: 0.4rem; }
+.prose__meta { color: var(--text-muted); font-size: var(--text-sm); }
+
+/* Toast messages (success, error, info) */
+.toast-region { position: fixed; right: var(--space-3); bottom: var(--space-3); left: var(--space-3); z-index: 100;
+  display: grid; gap: 0.5rem; justify-items: end; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: var(--space-2); width: 100%; max-width: 26rem;
+  padding: 0.8rem 1rem; background: var(--surface-raised); border: 1px solid var(--border-strong);
+  border-left-width: 4px; border-radius: var(--radius); }
+.toast--success { border-left-color: var(--success); }
+.toast--error { border-left-color: var(--danger); }
+.toast--info { border-left-color: var(--info); }
+.toast__text { flex: 1; min-width: 0; font-size: var(--text-sm); color: var(--text); }
+.toast__close { background: none; border: 0; padding: 0.1rem 0.3rem; color: var(--text-muted); font-size: var(--text-sm);
+  text-decoration: underline; }
+.toast__close:hover { color: var(--text); }
+
+/* Wide tables scroll inside their own box so the page never scrolls sideways */
+.table-scroll { max-width: 100%; overflow-x: auto; }

@@ -1,0 +1,12 @@
+/* reset.css: removes default browser styling differences. No design decisions here. */
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { min-height: 100vh; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+img, svg, video, canvas { display: block; max-width: 100%; height: auto; }
+input, button, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, h4 { text-wrap: balance; }
+p { text-wrap: pretty; overflow-wrap: break-word; }
+ul, ol { padding: 0; }
+[hidden] { display: none !important; }
