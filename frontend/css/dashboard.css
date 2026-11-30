@@ -24,3 +24,13 @@
 .days input { accent-color: var(--accent); }
 textarea.input { min-height: 5rem; resize: vertical; }
 select.input { appearance: auto; }
+
+/* Social accounts */
+.account-row__id { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+.pt { display: inline-grid; place-items: center; flex: none; width: 2.6rem; height: 2.6rem; border-radius: 11px; color: #fff; }
+.pt svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
+.pt--ig { background: #E4405F; } .pt--fb { background: #1877F2; } .pt--yt { background: #E02020; } .pt--li { background: #0A66C2; } .pt--tt { background: #16191F; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
+.stat { padding: 0.8rem; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.stat__value { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; overflow-wrap: anywhere; }
+.thumb { flex: none; width: 5.5rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--surface-raised); }

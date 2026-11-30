@@ -1,21 +1,155 @@
-"""Turns reminder plans into notifications at the right local time. Runs every 30 seconds from the scheduler."""
-from datetime import datetime, timezone
+"""Turns reminder plans into notifications and (when enabled) background-prepared drafts.
+The 30-second scheduler tick never blocks on FFmpeg or Gemini: heavy work runs in a daemon worker thread."""
+import threading
+from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
 
-from ..models.automation import Notification, ReminderPlan
+from ..database import SessionLocal
+from ..models.automation import ContentDraft, Notification, ReminderPlan
+from ..models.media import MediaFile
+from ..models.user import User, utcnow
+from ..models.video import VideoJob
+from ..routers import media as media_router
+from ..services.gemini_service import AIError, gemini
+from ..services.trend_service import fetch_youtube_trends
+from ..services.video_service import TEMPLATE_DURATION_CAPS, find_ffmpeg, run_video_job
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+MAX_AUTO_DRAFTS_PER_DAY = 3
+TEMPLATE_ASPECT = {
+    "vertical_30s": "9:16",
+    "square_15s": "1:1",
+    "landscape_clean": "16:9",
+    "custom": "9:16",
+}
 
 
-def run_due_reminders(db: Session, now_utc: datetime) -> int:
-    """now_utc is naive UTC. A plan fires once per local day, at or after its time, on its chosen days.
-    If the server was off at that minute it still fires later the same day."""
+def pick_source_video(db: Session, user_id: int, preferred_tags: str) -> MediaFile | None:
+    """Pick the best video using manual tags + least-recently-used ordering. Prefers unedited originals."""
+    videos = db.scalars(
+        select(MediaFile).where(MediaFile.user_id == user_id, MediaFile.kind == "video").order_by(MediaFile.id.asc())
+    ).all()
+    if not videos:
+        return None
+
+    originals = [v for v in videos if not v.tags.startswith("edited,")]
+    pool = originals or videos
+
+    used_counts: dict[int, int] = dict(
+        db.query(ContentDraft.media_file_id, func.count(ContentDraft.id))
+        .filter(ContentDraft.user_id == user_id, ContentDraft.media_file_id.isnot(None))
+        .group_by(ContentDraft.media_file_id)
+        .all()
+    )
+    wanted = {t.strip().lower() for t in (preferred_tags or "").split(",") if t.strip()}
+
+    def score(item: MediaFile):
+        item_tags = {t.strip().lower() for t in (item.tags or "").split(",") if t.strip()}
+        name_words = set((item.original_name or "").lower().replace(".", " ").replace("-", " ").split())
+        tag_hits = len(wanted & (item_tags | name_words)) if wanted else 0
+        # Higher tag_hits first, then fewer prior draft uses, then older upload
+        return (-tag_hits, used_counts.get(item.id, 0), item.id)
+
+    return min(pool, key=score)
+
+
+def prepare_draft_job(
+    plan_id: int,
+    user_id: int,
+    source_media_id: int,
+    media_dir: Path,
+    *,
+    db_factory: sessionmaker[Session] = SessionLocal,
+) -> int | None:
+    """Background worker: fetches YouTube trends, asks Gemini for a draft, runs FFmpeg template, and queues ContentDraft."""
+    db = db_factory()
+    try:
+        plan = db.get(ReminderPlan, plan_id)
+        user = db.get(User, user_id)
+        source = db.get(MediaFile, source_media_id)
+        if not plan or not user or not source:
+            return None
+
+        trends, trend_note = fetch_youtube_trends(db, user)
+        trend_context = f" Trending topics: {', '.join(trends)}." if trends else ""
+        topic = f"{plan.title}. Clip: {source.original_name} ({source.tags or 'no tags'}).{trend_context}"
+
+        try:
+            draft_data = gemini.generate_draft(
+                topic=topic[:500],
+                platform=plan.platform,
+                tone="friendly",
+                language="English",
+                audience="",
+            )
+            title = draft_data["title"]
+            caption = draft_data["caption"]
+            hashtags = " ".join(f"#{t.lstrip('#')}" for t in draft_data["hashtags"])
+        except AIError:
+            title = f"{plan.title} ({source.original_name})"[:150]
+            caption = f"Draft prepared for {plan.title}. Edit this caption before approving."
+            hashtags = ""
+
+        final_media_id = source.id
+        if find_ffmpeg():
+            aspect = TEMPLATE_ASPECT.get(plan.template, "9:16")
+            cap_sec = TEMPLATE_DURATION_CAPS.get(plan.template, 30.0)
+            vjob = VideoJob(
+                user_id=user.id,
+                source_media_ids=str(source.id),
+                output_name=f"{plan.title[:60].strip().replace(' ', '-').lower() or 'auto'}.mp4",
+                template=plan.template,
+                aspect_ratio=aspect,
+                status="queued",
+            )
+            db.add(vjob)
+            db.commit()
+            run_video_job(vjob.id, media_dir, start_sec=0.0, end_sec=cap_sec, db_factory=db_factory)
+            db.expire_all()
+            finished_job = db.get(VideoJob, vjob.id)
+            if finished_job and finished_job.status == "succeeded" and finished_job.output_media_id:
+                final_media_id = finished_job.output_media_id
+
+        draft = ContentDraft(
+            user_id=user.id,
+            title=title[:150],
+            caption=caption[:2000],
+            hashtags=hashtags[:500],
+            platform=plan.platform,
+            media_file_id=final_media_id,
+            trend_note=trend_note[:500],
+            status="pending_approval",
+        )
+        db.add(draft)
+        db.add(
+            Notification(
+                user_id=user.id,
+                kind="review_request",
+                title="Ready for your review",
+                body=f"Prepared draft for {plan.title}: {draft.title}",
+            )
+        )
+        db.commit()
+        return draft.id
+    finally:
+        db.close()
+
+
+def run_due_reminders(
+    db: Session,
+    now_utc: datetime,
+    *,
+    async_prepare: bool = True,
+    db_factory: sessionmaker[Session] = SessionLocal,
+) -> int:
+    """now_utc is naive UTC. A plan fires once per local day, at or after its time, on its chosen days."""
     fired = 0
     for plan in db.scalars(select(ReminderPlan).where(ReminderPlan.enabled.is_(True))):
-        local = now_utc.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(plan.timezone))
+        local = now_utc.replace(tzinfo=timezone_utc()).astimezone(ZoneInfo(plan.timezone))
         if DAYS[local.weekday()] not in plan.days.split(","):
             continue
         hour, minute = (int(part) for part in plan.time_of_day.split(":"))
@@ -24,9 +158,67 @@ def run_due_reminders(db: Session, now_utc: datetime) -> int:
         today = local.date().isoformat()
         if plan.last_fired_on == today:
             continue
-        db.add(Notification(user_id=plan.user_id, kind="upload_reminder", title="Time to make today's video",
-                            body=f"Your plan: {plan.title}. Scheduled for {plan.time_of_day}."))
+
         plan.last_fired_on = today
         fired += 1
+
+        if not plan.auto_prepare:
+            db.add(
+                Notification(
+                    user_id=plan.user_id,
+                    kind="upload_reminder",
+                    title="Time to make today's video",
+                    body=f"Your plan: {plan.title}. Scheduled for {plan.time_of_day}.",
+                )
+            )
+            continue
+
+        since = now_utc - timedelta(hours=24)
+        recent_auto = db.scalar(
+            select(func.count()).select_from(ContentDraft).where(
+                ContentDraft.user_id == plan.user_id,
+                ContentDraft.media_file_id.isnot(None),
+                ContentDraft.created_at >= since,
+            )
+        )
+        if recent_auto >= MAX_AUTO_DRAFTS_PER_DAY:
+            db.add(
+                Notification(
+                    user_id=plan.user_id,
+                    kind="upload_reminder",
+                    title="Auto-prepare cooldown reached",
+                    body=f"Skipped auto-preparing {plan.title}: limit of {MAX_AUTO_DRAFTS_PER_DAY} prepared drafts per 24 hours reached.",
+                )
+            )
+            continue
+
+        source = pick_source_video(db, plan.user_id, plan.preferred_tags)
+        if not source:
+            db.add(
+                Notification(
+                    user_id=plan.user_id,
+                    kind="upload_reminder",
+                    title="Upload a video for your reminder",
+                    body=f"Your plan '{plan.title}' fired, but your Media library has no videos yet.",
+                )
+            )
+            continue
+
+        db.commit()
+        if async_prepare:
+            threading.Thread(
+                target=prepare_draft_job,
+                args=(plan.id, plan.user_id, source.id, media_router.MEDIA_DIR),
+                kwargs={"db_factory": db_factory},
+                daemon=True,
+            ).start()
+        else:
+            prepare_draft_job(plan.id, plan.user_id, source.id, media_router.MEDIA_DIR, db_factory=db_factory)
+
     db.commit()
     return fired
+
+
+def timezone_utc():
+    from datetime import timezone
+    return timezone.utc

@@ -40,11 +40,65 @@
         <div class="panel-grid">
         <section class="panel">
           <h2>Content writer</h2>
-          <div class="empty">
-            <p class="empty__title">Not available yet</p>
-            <p class="empty__text">The writer will generate captions, scripts, titles and hashtags for the platform and tone you choose.</p>
+          <form id="ai-writer-form" novalidate>
+            <div class="field">
+              <label for="ai-topic">What is the post or video about?</label>
+              <textarea class="input" id="ai-topic" name="topic" maxlength="500" placeholder="Example: 3 lighting tips for filming sharp talking-head videos at a small desk." required></textarea>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="ai-platform">Platform</label>
+                <select class="input" id="ai-platform" name="platform">
+                  <option value="instagram">Instagram</option>
+                  <option value="youtube">YouTube</option>
+                  <option value="linkedin">LinkedIn</option>
+                  <option value="facebook">Facebook</option>
+                  <option value="tiktok">TikTok</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ai-tone">Tone</label>
+                <select class="input" id="ai-tone" name="tone">
+                  <option value="friendly">Friendly</option>
+                  <option value="educational">Educational</option>
+                  <option value="professional">Professional</option>
+                  <option value="storytelling">Storytelling</option>
+                  <option value="bold">Bold</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="ai-language">Language</label>
+                <input class="input" id="ai-language" name="language" type="text" maxlength="40" value="English">
+              </div>
+              <div class="field">
+                <label for="ai-audience">Audience (optional)</label>
+                <input class="input" id="ai-audience" name="audience" type="text" maxlength="150" placeholder="Beginner filmmakers, solo founders">
+              </div>
+            </div>
+            <button class="btn btn-primary" type="submit" id="ai-generate-btn">Generate draft</button>
+          </form>
+          <div id="ai-result" hidden>
+            <div class="field" style="margin-top: var(--space-3);">
+              <label for="ai-out-title">Suggested title</label>
+              <input class="input" id="ai-out-title" type="text" maxlength="150">
+            </div>
+            <div class="field">
+              <label for="ai-out-hooks">Hook ideas</label>
+              <textarea class="input" id="ai-out-hooks" rows="3" readonly></textarea>
+            </div>
+            <div class="field">
+              <label for="ai-out-script">Script</label>
+              <textarea class="input" id="ai-out-script" rows="4"></textarea>
+            </div>
+            <div class="field">
+              <label for="ai-out-caption">Caption and hashtags</label>
+              <textarea class="input" id="ai-out-caption" rows="4" maxlength="2000"></textarea>
+            </div>
+            <div class="toolbar">
+              <button class="btn btn-secondary" type="button" id="ai-queue-btn">Send to approval queue</button>
+            </div>
+            <p class="row__meta" id="ai-model-note"></p>
           </div>
-          <p class="dev-note">Development note: the content writer is built in Phase 7.</p>
         </section>
         <section class="panel">
           <h2>Content calendar</h2>

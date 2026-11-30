@@ -5,7 +5,8 @@ import { logout } from "./session.js";
 
 const NAV_ITEMS = {
   creator: [
-    { id: "dashboard", label: "Dashboard", href: "/pages/creator-dashboard.html" },
+    { id: "dashboard", label: "Workspace", href: "/pages/creator-dashboard.html" },
+    { id: "media-library", label: "Media library", href: "/pages/media-library.html" },
     { id: "automation", label: "Automation", href: "/pages/automation.html" },
     { id: "social-accounts", label: "Social accounts", href: "/pages/social-accounts.html" },
     { id: "content-studio", label: "Content studio", href: "/pages/content-studio.html" },
@@ -14,7 +15,8 @@ const NAV_ITEMS = {
     { id: "collaborations", label: "Collaborations", href: "/pages/collaborations.html" },
   ],
   seller: [
-    { id: "dashboard", label: "Dashboard", href: "/pages/seller-dashboard.html" },
+    { id: "dashboard", label: "Home", href: "/pages/seller-dashboard.html" },
+    { id: "media-library", label: "Media library", href: "/pages/media-library.html" },
     { id: "automation", label: "Automation", href: "/pages/automation.html" },
     { id: "social-accounts", label: "Social accounts", href: "/pages/social-accounts.html" },
     { id: "content-studio", label: "Content studio", href: "/pages/content-studio.html" },

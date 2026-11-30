@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Video editor | CreatorOS</title>
-  <meta name="description" content="Trim, merge, add subtitles and export videos for each platform in the CreatorOS video editor.">
+  <title>Video Studio | CreatorOS</title>
+  <meta name="description" content="AI-powered multi-track video editing studio in CreatorOS.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#FBF6EF">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="/css/layout.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/workspace.css">
+  <link rel="stylesheet" href="/css/studio.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body class="app" data-page="video-editor">
@@ -32,22 +34,221 @@
         </button>
         <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
       </header>
-      <main id="main" class="app-content">
-        <div class="page-head">
-          <h1>Video editor</h1>
-          <p class="page-head__intro">Prepare videos and export them in the size each platform needs.</p>
-        </div>
-        <section class="panel">
-          <h2>Project</h2>
-          <div class="empty">
-            <p class="empty__title">No video selected</p>
-            <p class="empty__text">Uploaded videos will be listed here, with a preview before you export.</p>
+
+      <main id="main" class="app-content studio-content">
+        <p class="dev-note" id="ffmpeg-warning" role="status" hidden>FFmpeg is not installed on the server. Timeline editing works, but rendering/exporting is disabled until FFmpeg is available.</p>
+
+        <!-- A. Top Toolbar -->
+        <header class="studio-topbar">
+          <div class="studio-topbar__group">
+            <select class="select" id="project-select" aria-label="Saved projects">
+              <option value="">New unsaved project</option>
+            </select>
+            <input class="input studio-topbar__title" id="project-title" type="text" maxlength="120" value="Untitled Project" aria-label="Project name">
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-new-project">New</button>
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-save-project">Save</button>
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-dup-project">Duplicate</button>
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-del-project">Delete</button>
           </div>
-          <p class="dev-note">Development note: uploads, trimming, merging, subtitles and export are built in Phase 7, using FFmpeg on the backend.</p>
+          <div class="studio-topbar__group">
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-undo" title="Undo (Ctrl+Z)">Undo</button>
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-redo" title="Redo (Ctrl+Y)">Redo</button>
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-top-preview">Play / Pause</button>
+            <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-open-ai">AI Assistant</button>
+            <button class="btn btn-primary studio-btn-xs" type="button" id="btn-open-export">Export Video</button>
+          </div>
+        </header>
+
+        <!-- Main 3-Column Studio Workspace -->
+        <section class="studio-main" aria-label="Editing workspace">
+          <!-- B. Left Media Panel -->
+          <aside class="studio-pane" aria-label="Media browser">
+            <div class="studio-pane__head">
+              <span>Media Library</span>
+              <label class="btn btn-primary studio-btn-xs" style="cursor:pointer;">
+                + Import
+                <input type="file" id="studio-import-input" accept="video/*,image/*,audio/*,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.aac,.ogg" hidden>
+              </label>
+            </div>
+            <div class="studio-pane__body">
+              <div class="studio-tabs" id="media-tabs" role="tablist">
+                <button class="studio-tab is-active" type="button" data-kind="all">All</button>
+                <button class="studio-tab" type="button" data-kind="video">Videos</button>
+                <button class="studio-tab" type="button" data-kind="image">Photos</button>
+                <button class="studio-tab" type="button" data-kind="audio">Audio</button>
+                <button class="studio-tab" type="button" data-kind="recent">Recent</button>
+              </div>
+              <div class="studio-field">
+                <input type="search" id="media-search" placeholder="Search media or tags...">
+              </div>
+              <div class="studio-field">
+                <select id="media-folder-filter" aria-label="Filter by folder">
+                  <option value="">All folders</option>
+                </select>
+              </div>
+              <div class="studio-media-list" id="studio-media-list">
+                <p class="studio-media-meta">Loading Media Library...</p>
+              </div>
+            </div>
+          </aside>
+
+          <!-- C. Center Video Preview -->
+          <section class="studio-pane" aria-label="Video preview">
+            <div class="studio-pane__head">
+              <span>Preview</span>
+              <div class="studio-topbar__group">
+                <select class="select" id="preview-ratio" style="background:#222634;color:#f4f5f7;border:1px solid #343a4d;height:1.8rem;font-size:0.78rem;padding:0 0.4rem;">
+                  <option value="9:16">9:16 Reels / Shorts</option>
+                  <option value="1:1">1:1 Square</option>
+                  <option value="16:9">16:9 YouTube</option>
+                  <option value="custom">Custom</option>
+                </select>
+                <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-fullscreen">Fullscreen</button>
+              </div>
+            </div>
+            <div class="studio-stage-wrap">
+              <div class="studio-stage" id="studio-stage" data-ratio="9:16">
+                <video class="studio-stage__media" id="preview-video" playsinline hidden></video>
+                <img class="studio-stage__media" id="preview-image" alt="" hidden>
+                <img class="studio-stage__overlay-img" id="preview-overlay-img" alt="" hidden>
+                <div class="studio-stage__text" id="preview-text" hidden></div>
+                <div class="studio-stage__subtitle" id="preview-subtitle" hidden></div>
+                <p class="studio-media-meta" id="preview-empty">Add clips to Main Video or run AI Assistant</p>
+              </div>
+              <audio id="preview-audio" hidden></audio>
+            </div>
+            <div class="studio-transport">
+              <button class="btn btn-primary studio-btn-xs" type="button" id="btn-play-pause">Play</button>
+              <input class="studio-scrubber" id="timeline-scrubber" type="range" min="0" max="30" step="0.05" value="0" aria-label="Timeline scrubber">
+              <span class="studio-timecode" id="timecode-display">00:00.0 / 00:00.0</span>
+            </div>
+          </section>
+
+          <!-- E. Right Properties & AI Assistant Panel -->
+          <aside class="studio-pane" aria-label="Properties and AI Assistant">
+            <div class="studio-pane__head">
+              <div class="studio-tabs" id="right-tabs">
+                <button class="studio-tab is-active" type="button" data-rtab="props">Properties</button>
+                <button class="studio-tab" type="button" data-rtab="ai">AI Assistant</button>
+              </div>
+            </div>
+            <div class="studio-pane__body" id="right-props-pane">
+              <p class="studio-media-meta">Select any clip on the timeline to edit its properties.</p>
+            </div>
+            <div class="studio-pane__body" id="right-ai-pane" hidden>
+              <div class="studio-field">
+                <label for="ai-prompt">Describe the video you want</label>
+                <textarea id="ai-prompt" rows="3" placeholder="e.g. Create a 30-second Instagram Reel using my uploaded media with subtitles and background music."></textarea>
+              </div>
+              <div class="studio-chips">
+                <button class="studio-chip" type="button" data-chip="Create a 30-second Instagram Reel from my uploaded videos with engaging text and subtitles.">30s Reel</button>
+                <button class="studio-chip" type="button" data-chip="Make a YouTube Short with subtitles and upbeat pacing.">YT Short + Subs</button>
+                <button class="studio-chip" type="button" data-chip="Turn my photos and videos into a short 20-second montage with fade transitions.">Montage</button>
+              </div>
+              <button class="btn btn-primary studio-btn-xs" type="button" id="btn-ai-plan">Generate AI Edit Plan</button>
+              <div id="ai-plan-output">
+                <p class="studio-media-meta">Gemini inspects your Media Library metadata and builds an editable timeline plan. You can tweak every clip before exporting.</p>
+              </div>
+            </div>
+          </aside>
+        </section>
+
+        <!-- D. Bottom Multi-Track Timeline -->
+        <section class="studio-timeline-panel" aria-label="Multi-track timeline">
+          <div class="studio-timeline-bar">
+            <div class="studio-topbar__group">
+              <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-split-clip" title="Split selected clip at playhead">Split</button>
+              <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-delete-clip" title="Delete selected clip">Delete</button>
+              <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-add-text">+ Text</button>
+              <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-add-sub">+ Subtitle</button>
+              <button class="btn btn-primary studio-btn-xs" type="button" id="btn-auto-subs">AI Subtitles</button>
+            </div>
+            <div class="studio-topbar__group">
+              <span class="studio-media-meta">Zoom</span>
+              <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-zoom-out">-</button>
+              <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-zoom-in">+</button>
+            </div>
+          </div>
+          <div class="studio-timeline-scroll" id="timeline-scroll">
+            <div class="studio-ruler" id="timeline-ruler"></div>
+            <div class="studio-tracks" id="timeline-tracks">
+              <div class="studio-playhead" id="timeline-playhead" style="left: 9.5rem;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Recent Exports -->
+        <section class="panel" style="padding:0.75rem 1rem;">
+          <h2 style="font-size:1rem;margin-bottom:0.4rem;">Recent Studio Exports</h2>
+          <ul class="list" id="ve-jobs"><li class="row__meta">Loading...</li></ul>
         </section>
       </main>
     </div>
   </div>
+
+  <!-- Export Modal -->
+  <div class="studio-modal-backdrop" id="export-modal" hidden>
+    <div class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 id="export-modal-title" style="font-size:1.05rem;">Export Video</h2>
+        <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-close-export">Close</button>
+      </div>
+      <form id="export-form" class="studio-form-grid">
+        <div class="studio-field">
+          <label for="exp-name">Filename</label>
+          <input id="exp-name" type="text" value="studio-export.mp4" maxlength="120" required>
+        </div>
+        <div class="studio-field">
+          <label for="exp-ratio">Aspect Ratio</label>
+          <select id="exp-ratio">
+            <option value="9:16">9:16 (1080x1920 Reels / Shorts)</option>
+            <option value="1:1">1:1 (1080x1080 Square)</option>
+            <option value="16:9">16:9 (1920x1080 YouTube)</option>
+            <option value="custom">Custom Dimensions</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;" id="exp-custom-dims" hidden>
+          <div class="studio-field">
+            <label for="exp-width">Width (px)</label>
+            <input id="exp-width" type="number" min="320" max="1920" step="2" value="1080">
+          </div>
+          <div class="studio-field">
+            <label for="exp-height">Height (px)</label>
+            <input id="exp-height" type="number" min="320" max="1920" step="2" value="1920">
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5rem;">
+          <div class="studio-field">
+            <label for="exp-fps">FPS</label>
+            <select id="exp-fps">
+              <option value="24">24 fps</option>
+              <option value="30" selected>30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </div>
+          <div class="studio-field">
+            <label for="exp-format">Format</label>
+            <select id="exp-format">
+              <option value="mp4" selected>MP4</option>
+              <option value="mov">MOV</option>
+              <option value="webm">WebM</option>
+            </select>
+          </div>
+          <div class="studio-field">
+            <label for="exp-quality">Quality</label>
+            <select id="exp-quality">
+              <option value="high">High</option>
+              <option value="balanced" selected>Balanced</option>
+              <option value="compact">Compact</option>
+            </select>
+          </div>
+        </div>
+        <p class="studio-media-meta" id="exp-status" role="status"></p>
+        <button class="btn btn-primary" type="submit" id="btn-start-export">Start Render &amp; Save to Media Library</button>
+      </form>
+    </div>
+  </div>
+
   <div class="scrim" data-menu-scrim></div>
   <script type="module" src="/js/main.js"></script>
 </body>

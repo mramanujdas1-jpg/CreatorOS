@@ -19,8 +19,9 @@ CreatorOS is an assistant that does the repetitive work and asks before anything
 Nothing public happens without approval by default. Personal messages stay manual. The creator can pause everything.
 
 ## Status today
-Works: verified sign-up with Clerk, creator and seller workspaces, daily upload reminders, notifications, the approval queue.
-Not built yet: account connections, reading analytics, AI suggestions, video editing and music, publishing, the inbox, the brand marketplace.
+Works: verified sign-up with Clerk, creator and seller workspaces, daily upload reminders, notifications, the approval queue, linking a YouTube channel and reading its public numbers.
+Written but not tested with real accounts: Instagram and Facebook linking.
+Not built yet: AI suggestions, video editing and music, publishing, comments and messages, the brand marketplace.
 
 ## What depends on other companies
 Instagram and Facebook need Meta app review before other people can connect. YouTube needs Google verification and has daily quotas.

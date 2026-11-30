@@ -3,26 +3,28 @@
 
 import { API_BASE_URL } from "./config.js";
 
+const JS_VERSION = "6";
+const UI_VERSION = "1";
 let clerkPromise = null;
+
+function addScript(src, publishableKey) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Could not load the sign-in service. Check your internet connection."));
+    document.head.appendChild(script);
+  });
+}
 
 export class ClerkNotConfigured extends Error {}
 
 // A publishable key is "pk_test_" plus base64 of the Clerk domain. The Clerk script lives on that domain.
 function clerkDomain(key) {
   try { return atob(key.split("_")[2]).replace(/\$$/, ""); } catch { return ""; }
-}
-
-function loadScript(src, dataset = {}) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.async = true;
-    script.crossOrigin = "anonymous";
-    Object.assign(script.dataset, dataset);
-    script.src = src;
-    script.onload = resolve;
-    script.onerror = () => reject(new Error("Could not load the sign-in service. Check your internet connection."));
-    document.head.appendChild(script);
-  });
 }
 
 export function loadClerk() {
@@ -39,14 +41,12 @@ export function loadClerk() {
       if (!domain) {
         throw new ClerkNotConfigured("Sign-in is not set up yet. Add CLERK_PUBLISHABLE_KEY to the .env file and restart the backend (see documentation/clerk_setup.md).");
       }
-      await Promise.all([
-        loadScript(`https://${domain}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, { clerkPublishableKey: key }),
-        loadScript(`https://${domain}/npm/@clerk/ui@1/dist/ui.browser.js`),
-      ]);
+      // Clerk's current setup (checked against their JavaScript quickstart): the UI bundle loads first, then the main script.
+      // Old versions are refused by Clerk with "outdated version of Clerk", so recheck these numbers when Clerk releases a new major version.
+      await addScript(`https://${domain}/npm/@clerk/ui@${UI_VERSION}/dist/ui.browser.js`);
+      await addScript(`https://${domain}/npm/@clerk/clerk-js@${JS_VERSION}/dist/clerk.browser.js`, key);
       await window.Clerk.load({
-        ui: {
-          ClerkUI: window.__internal_ClerkUICtor,
-        },
+        ui: { ClerkUI: window.__internal_ClerkUICtor },
         appearance: {
           variables: {
             colorPrimary: "#F26A2E", colorTextOnPrimaryBackground: "#16191F", colorText: "#16191F",

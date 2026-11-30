@@ -46,7 +46,11 @@
           <form id="plan-form"><div class="form-grid">
             <div class="field"><label for="plan-title">Name</label><input class="input" id="plan-title" type="text" value="Daily vlog" maxlength="100"></div>
             <div class="field"><label for="plan-time">Time</label><input class="input" id="plan-time" type="time" value="18:00" required></div>
-            <div class="field"><label for="plan-tz">Time zone</label><select class="input" id="plan-tz"></select></div></div>
+            <div class="field"><label for="plan-tz">Time zone</label><select class="input" id="plan-tz"></select></div>
+            <div class="field"><label for="plan-platform">Platform</label><select class="input" id="plan-platform"><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option></select></div>
+            <div class="field"><label for="plan-template">Video template</label><select class="input" id="plan-template"><option value="vertical_30s">30s vertical clip (9:16)</option><option value="square_15s">15s square clip (1:1)</option><option value="landscape_clean">Landscape clean (16:9)</option><option value="custom">Custom (up to 180s)</option></select></div>
+            <div class="field"><label for="plan-tags">Preferred media tags (optional)</label><input class="input" id="plan-tags" type="text" maxlength="200" placeholder="travel, studio"></div></div>
+            <div class="field"><label class="choice"><input type="checkbox" id="plan-auto"> <span>Auto-prepare a video + AI caption draft for my review when this reminder fires</span></label></div>
             <div class="field"><span class="row__meta">Days</span><div class="days"><label><input type="checkbox" name="day" value="mon" checked> Mon</label><label><input type="checkbox" name="day" value="tue" checked> Tue</label><label><input type="checkbox" name="day" value="wed" checked> Wed</label><label><input type="checkbox" name="day" value="thu" checked> Thu</label><label><input type="checkbox" name="day" value="fri" checked> Fri</label><label><input type="checkbox" name="day" value="sat" checked> Sat</label><label><input type="checkbox" name="day" value="sun" checked> Sun</label></div></div>
             <button class="btn btn-primary btn-sm" type="submit">Save reminder</button></form>
           <ul class="list" id="plan-list"></ul></section>

@@ -19,7 +19,8 @@ function messageFrom(body, status) {
 }
 
 export async function apiRequest(path, { method = "GET", body } = {}) {
-  const headers = body ? { "Content-Type": "application/json" } : {};
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers = body && !isFormData ? { "Content-Type": "application/json" } : {};
   try {
     const token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -29,7 +30,7 @@ export async function apiRequest(path, { method = "GET", body } = {}) {
     response = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers,
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
     });
   } catch {
     throw new ApiError(messageFrom(null, 0), 0);
@@ -47,4 +48,5 @@ export const api = {
   post: (path, body) => apiRequest(path, { method: "POST", body }),
   patch: (path, body) => apiRequest(path, { method: "PATCH", body }),
   delete: (path) => apiRequest(path, { method: "DELETE" }),
+  upload: (path, formData) => apiRequest(path, { method: "POST", body: formData }),
 };

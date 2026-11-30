@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -19,6 +19,10 @@ class ReminderPlan(Base):
     timezone: Mapped[str] = mapped_column(String(64))     # IANA name such as "Asia/Kolkata"
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_fired_on: Mapped[str | None] = mapped_column(String(10), nullable=True)  # local date, so it fires once a day
+    platform: Mapped[str] = mapped_column(String(20), default="youtube")
+    auto_prepare: Mapped[bool] = mapped_column(Boolean, default=False)
+    preferred_tags: Mapped[str] = mapped_column(String(200), default="")
+    template: Mapped[str] = mapped_column(String(40), default="vertical_30s")
 
 
 class Notification(Base):
@@ -41,7 +45,10 @@ class ContentDraft(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     title: Mapped[str] = mapped_column(String(150))
     caption: Mapped[str] = mapped_column(String(2000), default="")
+    hashtags: Mapped[str] = mapped_column(String(500), default="")
     platform: Mapped[str] = mapped_column(String(20))
+    media_file_id: Mapped[int | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True)
+    trend_note: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(20), default="pending_approval")  # pending_approval, approved, rejected
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -6,6 +6,17 @@ os.environ["CLERK_ISSUER"] = "https://test.clerk.accounts.dev"
 os.environ["CLERK_JWKS_URL"] = "http://test.invalid/jwks.json"
 os.environ["FRONTEND_ORIGIN"] = "http://localhost:5500"
 os.environ["SCHEDULER_ENABLED"] = "false"
+os.environ["API_PUBLIC_URL"] = "http://localhost:8000"
+os.environ["GOOGLE_CLIENT_ID"] = "test-google-id"
+os.environ["GOOGLE_CLIENT_SECRET"] = "test-google-secret"
+os.environ["INSTAGRAM_APP_ID"] = "test-ig-id"
+os.environ["INSTAGRAM_APP_SECRET"] = "test-ig-secret"
+os.environ["FACEBOOK_APP_ID"] = "test-fb-id"
+os.environ["FACEBOOK_APP_SECRET"] = "test-fb-secret"
+os.environ["LINKEDIN_CLIENT_ID"] = "test-li-id"
+os.environ["LINKEDIN_CLIENT_SECRET"] = "test-li-secret"
+from cryptography.fernet import Fernet as _Fernet  # noqa: E402
+os.environ["TOKEN_ENCRYPTION_KEY"] = _Fernet.generate_key().decode()
 
 import jwt  # noqa: E402
 import pytest  # noqa: E402

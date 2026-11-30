@@ -4,8 +4,10 @@ sqlalchemy
 psycopg2-binary
 pydantic
 pyjwt[crypto]
+cryptography
 apscheduler
 tzdata
 python-dotenv
+python-multipart
 pytest
 httpx

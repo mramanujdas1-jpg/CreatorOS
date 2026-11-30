@@ -65,6 +65,18 @@ if (document.body.classList.contains("app")) {
   if (user && document.body.dataset.page === "automation") {
     (await import("./automation.js")).initAutomation();
   }
+  if (user && document.body.dataset.page === "social-accounts") {
+    (await import("./social-accounts.js")).initSocialAccounts();
+  }
+  if (user && document.body.dataset.page === "content-studio") {
+    (await import("./content-studio.js")).initContentStudio();
+  }
+  if (user && document.body.dataset.page === "video-editor") {
+    (await import("./video-editor.js")).initVideoEditor();
+  }
+  if (user && document.body.dataset.page === "analytics") {
+    (await import("./analytics.js")).initAnalytics();
+  }
 }
 
 if (document.getElementById("onboard-form")) {

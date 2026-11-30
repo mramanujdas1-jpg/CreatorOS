@@ -3,17 +3,59 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 
 from . import models  # noqa: F401  (registers the tables)
+from .models import media as media_model  # noqa: F401  (registers the media_files table)
+from .models import video as video_model  # noqa: F401  (registers the video_jobs table)
+from .models.user import utcnow
+from .models.video import VideoJob
 from .automation.scheduler import start_scheduler
 from .config import settings
-from .database import Base, engine
-from .routers import account, automation
+from .database import Base, SessionLocal, engine
+from .routers import account, ai, analytics, automation, connections, media, video
+
+
+def _ensure_column(table: str, column: str, ddl_type: str) -> None:
+    cols = {col["name"] for col in inspect(engine).get_columns(table)}
+    if column not in cols:
+        with engine.begin() as conn:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
+
+
+def _ensure_schema_columns() -> None:
+    """Non-destructive column upgrades for existing SQLite/SQL databases without deleting creatoros.db."""
+    _ensure_column("media_files", "suggested_tags", "VARCHAR(500) NOT NULL DEFAULT ''")
+    _ensure_column("media_files", "folder", "VARCHAR(80) NOT NULL DEFAULT ''")
+    _ensure_column("reminder_plans", "platform", "VARCHAR(20) NOT NULL DEFAULT 'youtube'")
+    _ensure_column("reminder_plans", "auto_prepare", "BOOLEAN NOT NULL DEFAULT 0")
+    _ensure_column("reminder_plans", "preferred_tags", "VARCHAR(200) NOT NULL DEFAULT ''")
+    _ensure_column("reminder_plans", "template", "VARCHAR(40) NOT NULL DEFAULT 'vertical_30s'")
+    _ensure_column("content_drafts", "media_file_id", "INTEGER REFERENCES media_files(id) ON DELETE SET NULL")
+    _ensure_column("content_drafts", "hashtags", "VARCHAR(500) NOT NULL DEFAULT ''")
+    _ensure_column("content_drafts", "trend_note", "VARCHAR(500) NOT NULL DEFAULT ''")
+    _ensure_column("users", "trend_region", "VARCHAR(8)")
+
+
+def _recover_stuck_video_jobs() -> None:
+    db = SessionLocal()
+    try:
+        stuck = db.query(VideoJob).filter(VideoJob.status.in_(["queued", "processing"])).all()
+        for job in stuck:
+            job.status = "failed"
+            job.error_message = "Server restarted before export finished."
+            job.finished_at = utcnow()
+        if stuck:
+            db.commit()
+    finally:
+        db.close()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)  # Phase 4 replaces this with proper migrations
+    Base.metadata.create_all(engine)
+    _ensure_schema_columns()
+    _recover_stuck_video_jobs()
     scheduler = start_scheduler() if settings.scheduler_enabled else None
     yield
     if scheduler:
@@ -28,6 +70,11 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
 
 app.include_router(account.router)
 app.include_router(automation.router)
+app.include_router(connections.router)
+app.include_router(media.router)
+app.include_router(ai.router)
+app.include_router(analytics.router)
+app.include_router(video.router)
 
 
 @app.get("/api/health")

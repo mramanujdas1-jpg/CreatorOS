@@ -53,7 +53,7 @@ async function loadPlans() {
     const row = el("li", "row");
     const main = el("div", "row__main");
     main.append(el("p", "row__title", plan.title),
-      el("p", "row__meta", `${plan.time_of_day} on ${plan.days.map((day) => DAY_LABEL[day]).join(", ")} (${plan.timezone})${plan.enabled ? "" : ", paused"}`));
+      el("p", "row__meta", `${plan.time_of_day} on ${plan.days.map((day) => DAY_LABEL[day]).join(", ")} (${plan.timezone}) | ${PLATFORM_LABEL[plan.platform] || plan.platform}${plan.auto_prepare ? " | Auto-prepare on" : ""}${plan.enabled ? "" : ", paused"}`));
     const actions = el("div", "toolbar");
     actions.append(
       button(plan.enabled ? "Pause" : "Resume", async () => { await api.patch(`/api/automation/plans/${plan.id}`, { enabled: !plan.enabled }); await loadPlans(); }),
@@ -75,7 +75,16 @@ function setupPlanForm() {
     const days = Array.from(document.querySelectorAll("#plan-form input[name=day]:checked")).map((box) => box.value);
     if (!days.length) { showToast("Choose at least one day.", "error"); return; }
     try {
-      await api.post("/api/automation/plans", { title: $("plan-title").value.trim() || "Daily vlog", time_of_day: $("plan-time").value, days, timezone: select.value });
+      await api.post("/api/automation/plans", {
+        title: $("plan-title").value.trim() || "Daily vlog",
+        time_of_day: $("plan-time").value,
+        days,
+        timezone: select.value,
+        platform: $("plan-platform").value,
+        template: $("plan-template").value,
+        preferred_tags: $("plan-tags").value.trim(),
+        auto_prepare: $("plan-auto").checked,
+      });
       showToast("Reminder saved.", "success");
       await loadPlans();
     } catch (error) { fail(error); }
@@ -90,12 +99,40 @@ async function loadDrafts() {
     const main = el("div", "row__main");
     main.append(el("p", "row__title", draft.title), el("p", "row__meta", `${PLATFORM_LABEL[draft.platform] || draft.platform} | ${draft.status.replace("_", " ")} | ${when(draft.created_at)}`));
     if (draft.caption) main.append(el("p", "row__meta", draft.caption));
+    if (draft.hashtags) main.append(el("p", "row__meta", draft.hashtags));
+    if (draft.trend_note) main.append(el("p", "row__meta", `Trends: ${draft.trend_note}`));
     if (draft.note) main.append(el("p", "row__meta", draft.note));
+    if (draft.video_url) {
+      const video = el("video", "media-card__preview");
+      video.controls = true; video.preload = "metadata"; video.src = draft.video_url;
+      video.style.maxWidth = "20rem"; video.style.marginTop = "0.5rem";
+      main.append(video);
+    }
     row.append(main);
     if (draft.status === "pending_approval") {
       const actions = el("div", "toolbar");
       const decide = (decision) => async () => { await api.post(`/api/drafts/${draft.id}/decision`, { decision }); await Promise.all([loadDrafts(), loadNotifications()]); };
-      actions.append(button("Approve", decide("approve")), button("Reject", decide("reject")));
+      const reEdit = el("a", "btn btn-secondary btn-sm", "Re-edit");
+      reEdit.href = "/pages/video-editor.html";
+      actions.append(
+        button("Approve", decide("approve")),
+        button("Edit caption", async () => {
+          const next = window.prompt("Edit caption", draft.caption || "");
+          if (next === null) { await loadDrafts(); return; }
+          await api.patch(`/api/drafts/${draft.id}`, { caption: next });
+          showToast("Caption updated.", "success");
+          await loadDrafts();
+        }),
+        reEdit,
+        button("Reject", decide("reject")),
+      );
+      row.append(actions);
+    } else if (draft.status === "approved" && draft.video_url) {
+      const actions = el("div", "toolbar");
+      const dl = el("a", "btn btn-primary btn-sm", "Download video");
+      dl.href = draft.video_url;
+      dl.setAttribute("download", "");
+      actions.append(dl);
       row.append(actions);
     }
     return row;

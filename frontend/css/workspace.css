@@ -1,0 +1,22 @@
+/* workspace.css: Home page and Media library. Uses the same variables as the rest of the app. */
+.home-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.home-grid .span-all { grid-column: 1 / -1; }
+.quick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.6rem; }
+.quick { display: block; padding: 0.9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
+  color: var(--text); text-decoration: none; }
+.quick:hover { background: var(--surface-raised); color: var(--text); }
+.quick__title { display: block; font-weight: 500; }
+.quick__text { display: block; margin-top: 0.15rem; color: var(--text-muted); font-size: var(--text-sm); }
+
+.upload-drop { padding: var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius); text-align: center; }
+.upload-drop.is-over { background: var(--surface-raised); border-color: var(--accent); }
+.upload-drop .input { max-width: 26rem; margin: var(--space-3) auto 0; }
+.progress { height: 0.4rem; margin-top: var(--space-2); background: var(--surface-raised); border-radius: 4px; overflow: hidden; }
+.progress__bar { height: 100%; width: 0; background: var(--accent); transition: width 0.15s; }
+
+.media-grid { list-style: none; display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); margin-top: var(--space-3); }
+.media-card { display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.media-card__preview { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--surface-raised); }
+.media-card__body { display: grid; gap: 0.3rem; padding: 0.6rem 0.7rem; }
+.media-card__name { font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
+.media-card__actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.2rem; }

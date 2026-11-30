@@ -27,12 +27,25 @@ Nothing launches until every box is checked. "Verified" means the Phase 2 test r
 - [x] Daily or weekly upload reminders: real scheduler, fires once per local day, pause and resume
 - [x] Notifications and an approval queue (approve or reject), private to each user
 
+## Done and verified in Stage 3 (social connections)
+
+- [x] Connect and disconnect with a safe sign-in flow: single-use state, PKCE for YouTube, forged, replayed and expired links refused
+- [x] Tokens encrypted in the database and never sent to the browser; disconnect revokes the token at Google
+- [x] YouTube channel data on the Social accounts page, with hidden or missing numbers shown as "Not available"
+- [x] Each user sees only their own connections
+
 ## Before launch (not done yet)
 
 - [ ] Test sign-up and sign-in with the real Clerk keys (only a stand-in was tested so far)
+- [ ] Clerk script versions are pinned in frontend/js/clerk.js (clerk-js@6, ui@1). If the sign-up form shows "outdated version of Clerk", check Clerk's JavaScript quickstart for the new numbers and update them there
 - [ ] Check SMS allowlist, SMS cost and bot protection in the Clerk dashboard
 - [ ] Run the backend tests against PostgreSQL (so far only SQLite was tested)
 - [ ] Every future API route that returns private data must use current_user or require_role
+- [ ] Test the YouTube connection with the real Google client (so far only a pretend Google was tested)
+- [ ] Create the Meta app, then test Instagram and Facebook for real (code is written from the documentation only)
+- [ ] Add the live redirect addresses in Google Cloud and Meta; Google verification and Meta review before other people connect
+- [ ] Back up TOKEN_ENCRYPTION_KEY somewhere safe; use a secrets manager in production
+- [ ] Rotate the Google client secret that was shown in a screenshot
 - [ ] Use a Clerk production instance and set FRONTEND_ORIGIN to the real site address; serve everything over HTTPS
 - [ ] The reminder timer runs inside the API process; run only one API process, or move it to a worker, before scaling
 - [ ] Add API rate limiting

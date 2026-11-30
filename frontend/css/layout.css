@@ -14,6 +14,35 @@
 .site-nav a:not(.btn) { color: var(--text-muted); text-decoration: none; font-size: var(--text-sm); padding-block: 0.5rem; }
 .site-nav a:not(.btn):hover, .site-nav a[aria-current="page"]:not(.btn) { color: var(--text); }
 
+/* Signed-in profile avatar & account dropdown */
+.profile-menu { position: relative; display: inline-flex; align-items: center; }
+.profile-menu__trigger { display: inline-grid; place-items: center; padding: 0; width: 2.35rem; height: 2.35rem;
+  border-radius: 50%; border: 2px solid var(--border-strong); background: var(--surface); overflow: hidden; }
+.profile-menu__trigger:hover { border-color: var(--accent); }
+.profile-avatar { display: inline-grid; place-items: center; width: 100%; height: 100%; border-radius: 50%;
+  overflow: hidden; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: var(--text-sm); }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.profile-avatar__initials { line-height: 1; }
+.profile-menu__dropdown { position: absolute; top: calc(100% + 0.55rem); right: 0; z-index: 60; width: 16.5rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); overflow: hidden; }
+.profile-menu__head { display: flex; align-items: center; gap: 0.75rem; padding: 0.85rem 1rem; border-bottom: 1px solid var(--border); }
+.profile-menu__head .profile-avatar { width: 2.4rem; height: 2.4rem; flex: none; }
+.profile-menu__meta { min-width: 0; }
+.profile-menu__name { font-weight: 600; font-size: var(--text-sm); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu__sub { font-size: 0.8rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu__list { display: grid; padding: 0.4rem; }
+.site-nav .profile-menu__list a { display: block; padding: 0.5rem 0.75rem; border-radius: var(--radius); border-bottom: 0;
+  color: var(--text); font-size: var(--text-sm); text-decoration: none; }
+.site-nav .profile-menu__list a:hover { background: var(--surface-raised); color: var(--text); }
+.profile-menu__foot { padding: 0.4rem; border-top: 1px solid var(--border); }
+.profile-menu__logout { width: 100%; text-align: left; padding: 0.5rem 0.75rem; border: 0; border-radius: var(--radius);
+  background: transparent; color: var(--text); font-size: var(--text-sm); }
+.profile-menu__logout:hover { background: var(--surface-raised); }
+@media (max-width: 900px) {
+  .profile-menu { padding-top: var(--space-2); }
+  .profile-menu__dropdown { left: 0; right: auto; width: 100%; }
+}
+
 /* Public sections */
 .section { padding-block: var(--space-7); }
 .section + .section { border-top: 1px solid var(--border); }

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Media library | CreatorOS</title>
+  <meta name="description" content="Store your videos and photos in CreatorOS.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FBF6EF">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/workspace.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body class="app" data-page="media-library">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace">
+      <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      <nav class="sidebar__nav" id="sidebar-nav" aria-label="Workspace navigation"></nav>
+      <div class="sidebar__account" id="sidebar-account"></div>
+    </aside>
+    <div class="app-main">
+      <header class="topbar">
+        <button class="menu-toggle" type="button" data-menu-toggle="sidebar" aria-expanded="false" aria-controls="sidebar">
+          <span class="visually-hidden">Menu</span><span class="menu-toggle__bars" aria-hidden="true"></span>
+        </button>
+        <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      </header>
+      <main id="main" class="app-content">
+        <div class="page-head">
+          <h1>Media library</h1>
+          <p class="page-head__intro">Keep your videos and photos here. Later, the AI picks from this library when it is time to make a post.</p>
+        </div>
+        <div class="panel-stack">
+          <section class="panel">
+            <h2>Upload</h2>
+            <div class="upload-drop" id="drop">
+              <p class="empty__title">Drag files here, or choose them below</p>
+              <p class="row__meta">Videos: MP4, MOV, WebM, MKV up to 500 MB. Photos: JPG, PNG, WebP, GIF up to 25 MB.</p>
+              <label class="visually-hidden" for="file-input">Choose files</label>
+              <input class="input" id="file-input" type="file" multiple accept=".mp4,.mov,.webm,.mkv,.jpg,.jpeg,.png,.webp,.gif">
+              <p class="row__meta" id="upload-status" role="status"></p>
+              <div class="progress" id="progress" hidden><div class="progress__bar" id="progress-bar"></div></div>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>Your files</h2>
+            <div class="form-grid">
+              <div class="field"><label for="search">Search by name or tag</label><input class="input" id="search" type="search" placeholder="gym, travel, intro"></div>
+              <div class="field"><label for="kind">Type</label>
+                <select class="input" id="kind"><option value="">All files</option><option value="video">Videos</option><option value="image">Photos</option></select></div>
+            </div>
+            <p class="row__meta" id="summary" role="status"></p>
+            <ul class="media-grid" id="grid"></ul>
+            <div id="empty" hidden></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div class="scrim" data-menu-scrim></div>
+  <script type="module" src="/js/main.js"></script>
+  <script type="module" src="/js/media-library.js"></script>
+</body>
+</html>

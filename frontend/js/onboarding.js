@@ -12,8 +12,8 @@ export async function initOnboarding() {
     const clerk = await loadClerk();
     if (!clerk.user) { window.location.replace("/login.html"); return; }
     try {
-      const existing = await api.get("/api/me");   // already set up: go straight to the workspace
-      window.location.replace(homeFor(existing.role));
+      const existing = await api.get("/api/me");   // already set up: go straight to the public homepage
+      window.location.replace("/");
       return;
     } catch (error) {
       if (error.status !== 404) throw error;       // 404 means "not onboarded yet", which is what we expect here
@@ -35,9 +35,9 @@ export async function initOnboarding() {
     const button = form.querySelector("button[type=submit]");
     button.disabled = true;
     try {
-      const user = await api.post("/api/me/onboard", { name: values.name, role: values.role });
-      showToast("All set. Opening your workspace.", "success");
-      setTimeout(() => window.location.assign(homeFor(user.role)), 600);
+      await api.post("/api/me/onboard", { name: values.name, role: values.role });
+      showToast("All set. Opening CreatorOS.", "success");
+      setTimeout(() => window.location.assign("/"), 600);
     } catch (error) {
       showToast(error.message, "error");
       button.disabled = false;

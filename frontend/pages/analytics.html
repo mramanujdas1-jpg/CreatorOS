@@ -37,14 +37,56 @@
           <h1>Analytics</h1>
           <p class="page-head__intro">Charts use only data that was retrieved from a platform or entered by you. Anything unavailable is marked as unavailable.</p>
         </div>
-        <section class="panel">
-          <h2>Performance</h2>
-          <div class="empty">
-            <p class="empty__title">No data yet</p>
-            <p class="empty__text">Connect a social account to see followers, engagement and content performance.</p>
-          <a class="btn btn-secondary" href="/pages/social-accounts.html">Go to social accounts</a>
+        <section class="panel" id="performance-panel">
+          <div class="panel-head">
+            <div>
+              <h2>YouTube Performance</h2>
+              <p class="row__meta" id="channel-subtitle">Loading channel data…</p>
+            </div>
           </div>
-          <p class="dev-note">Development note: analytics calculations and charts are built in Phase 8.</p>
+          <div id="performance-body">
+            <p class="row__meta">Loading…</p>
+          </div>
+        </section>
+
+        <section class="panel" id="analyzer-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Content Analyzer</h2>
+              <p class="row__meta">AI interpretation of your channel's public data (recent titles, descriptions, tags, and stats).</p>
+            </div>
+            <button class="btn btn-primary btn-sm" type="button" id="analyze-btn">Analyze channel</button>
+          </div>
+          <div id="analyzer-body">
+            <p class="row__meta">Click "Analyze channel" to identify your niche, top performers, patterns, and next topic ideas.</p>
+          </div>
+        </section>
+
+        <section class="panel" id="trends-panel">
+          <div class="panel-head">
+            <div>
+              <h2>Trends</h2>
+              <p class="row__meta">General YouTube chart for your chosen region (not niche-specific).</p>
+              <p class="row__meta">Instagram &amp; TikTok trending audio: No official API is available.</p>
+            </div>
+          </div>
+          <form class="form" id="region-form">
+            <div class="form__row">
+              <div class="field">
+                <label class="field__label" for="trend-region-select">Your trend region</label>
+                <select class="select" id="trend-region-select" name="region_code" required>
+                  <option value="">-- Choose a region --</option>
+                </select>
+              </div>
+              <div class="field">
+                <span class="field__label" aria-hidden="true">&nbsp;</span>
+                <button class="btn btn-secondary btn-sm" type="submit" id="save-region-btn">Save region</button>
+              </div>
+            </div>
+          </form>
+          <div id="trends-body">
+            <p class="row__meta">Loading…</p>
+          </div>
         </section>
       </main>
     </div>

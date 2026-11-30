@@ -96,3 +96,90 @@ def test_drafts_are_private_and_validated(client, mint):
     assert client.post(f"/api/drafts/{did}/decision", json={"decision": "approve"}, headers=b).status_code == 404
     assert client.post("/api/drafts", json={"title": "x", "platform": "myspace"}, headers=a).status_code == 422
     assert client.post("/api/drafts", json={"title": "", "platform": "tiktok"}, headers=a).status_code == 422
+
+
+def test_auto_prepare_draft_with_video_trends_and_edit_caption(client, mint, tmp_path, session_factory, monkeypatch):
+    import json
+    from pathlib import Path
+    import httpx
+    from app.routers import media as media_router
+    from app.services import gemini_service, reminder_service, trend_service, video_service
+
+    monkeypatch.setattr(media_router, "MEDIA_DIR", tmp_path)
+    monkeypatch.setattr(reminder_service, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(video_service, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(video_service, "find_ffprobe", lambda: None)
+
+    def fake_ffmpeg(cmd, **_kwargs):
+        Path(cmd[-1]).write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 24)
+        return type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(video_service.subprocess, "run", fake_ffmpeg)
+    monkeypatch.setattr(trend_service, "fetch_youtube_trends", lambda _db, _u: (["Desk setup 2026"], "YouTube popular videos (region: US)"))
+    monkeypatch.setattr(reminder_service, "fetch_youtube_trends", lambda _db, _u: (["Desk setup 2026"], "YouTube popular videos (region: US)"))
+
+    updated_settings = type(gemini_service.settings)(**{**gemini_service.settings.__dict__, "gemini_api_key": "fake-key"})
+    monkeypatch.setattr(gemini_service, "settings", updated_settings)
+    monkeypatch.setattr(
+        gemini_service.gemini,
+        "http",
+        httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={
+            "candidates": [{"content": {"parts": [{"text": json.dumps({
+                "title": "Auto Vlog",
+                "hooks": ["Hook 1"],
+                "script": "Script",
+                "caption": "AI prepared caption",
+                "hashtags": ["vlog", "studio"],
+            })}]}}]
+        }))),
+    )
+
+    h = signed_in(client, mint, "auto_user")
+    up = client.post("/api/media", files={"file": ("clip.mp4", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 24, "video/mp4")}, headers=h).json()
+    client.patch(f"/api/media/{up['id']}", json={"tags": "vlog, desk"}, headers=h)
+
+    res = plan(client, h, auto_prepare=True, preferred_tags="vlog", platform="youtube", template="vertical_30s")
+    assert res.status_code == 201
+
+    with session_factory() as db:
+        assert run_due_reminders(db, datetime(2026, 12, 1, 5, 0), async_prepare=False, db_factory=session_factory) == 1
+
+    drafts = client.get("/api/drafts", headers=h).json()
+    assert len(drafts) == 1
+    d = drafts[0]
+    assert d["status"] == "pending_approval"
+    assert d["caption"] == "AI prepared caption"
+    assert d["hashtags"] == "#vlog #studio"
+    assert "YouTube popular videos (region: US)" in d["trend_note"]
+    assert d["video_url"] is not None
+
+    edited = client.patch(f"/api/drafts/{d['id']}", json={"caption": "Edited by creator"}, headers=h).json()
+    assert edited["caption"] == "Edited by creator"
+    approved = client.post(f"/api/drafts/{d['id']}/decision", json={"decision": "approve"}, headers=h).json()
+    assert approved["status"] == "approved"
+    assert approved["video_url"] is not None
+
+
+def test_auto_prepare_cooldown_and_unavailable_trends(client, mint, tmp_path, session_factory, monkeypatch):
+    from app.models.automation import ContentDraft
+    from app.routers import media as media_router
+    from app.services import gemini_service, reminder_service
+
+    monkeypatch.setattr(media_router, "MEDIA_DIR", tmp_path)
+    monkeypatch.setattr(reminder_service, "find_ffmpeg", lambda: None)
+    monkeypatch.setattr(gemini_service, "settings", type(gemini_service.settings)(**{**gemini_service.settings.__dict__, "gemini_api_key": ""}))
+
+    h = signed_in(client, mint, "cool_user")
+    up = client.post("/api/media", files={"file": ("clip.mp4", b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 24, "video/mp4")}, headers=h).json()
+
+    with session_factory() as db:
+        for i in range(3):
+            db.add(ContentDraft(user_id=1, title=f"D{i}", caption="c", platform="youtube", media_file_id=up["id"]))
+        db.commit()
+
+    plan(client, h, auto_prepare=True)
+    with session_factory() as db:
+        assert run_due_reminders(db, datetime(2026, 12, 1, 5, 0), async_prepare=False, db_factory=session_factory) == 1
+    assert len(client.get("/api/drafts", headers=h).json()) == 3
+    notes = client.get("/api/notifications", headers=h).json()
+    assert "cooldown" in notes[0]["title"].lower()
