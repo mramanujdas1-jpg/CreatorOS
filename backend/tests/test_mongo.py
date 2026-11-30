@@ -84,3 +84,33 @@ def test_mongo_sync_and_startup_hydration(session_factory, monkeypatch):
         restored_user = db.get(User, uid)
         assert restored_user is not None
         assert restored_user.clerk_user_id == "clerk_m1"
+
+
+def test_mongo_diagnostics_connected_and_sanitized_error(client, monkeypatch):
+    class _OkAdmin:
+        def command(self, name: str):
+            assert name == "ping"
+            return {"ok": 1}
+
+    class _OkClient:
+        admin = _OkAdmin()
+
+    monkeypatch.setattr(mongo, "get_mongo_client", lambda: _OkClient())
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "mongodb": "connected"}
+
+    class _BadAdmin:
+        def command(self, _name: str):
+            raise RuntimeError("failed connecting to mongodb+srv://alice:SuperSecret99@cluster0.mongodb.net/")
+
+    class _BadClient:
+        admin = _BadAdmin()
+
+    monkeypatch.setattr(mongo, "get_mongo_client", lambda: _BadClient())
+    err_res = client.get("/api/health")
+    assert err_res.status_code == 200
+    body = err_res.json()
+    assert body["mongodb"] == "error"
+    assert "SuperSecret99" not in body["mongodb_detail"]
+    assert "***:***" in body["mongodb_detail"]

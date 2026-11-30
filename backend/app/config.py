@@ -77,8 +77,8 @@ def load_settings() -> Settings:
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite",
         gemini_api_base=os.getenv("GEMINI_API_BASE", "https://generativelanguage.googleapis.com").rstrip("/"),
-        mongodb_url=os.getenv("MONGODB_URL", "").strip(),
-        mongodb_database=os.getenv("MONGODB_DATABASE", "creatoros").strip() or "creatoros",
+        mongodb_url=(os.getenv("MONGODB_URL") or os.getenv("MONGODB_URI") or "").strip().strip('"').strip("'"),
+        mongodb_database=(os.getenv("MONGODB_DATABASE") or "creatoros").strip().strip('"').strip("'") or "creatoros",
     )
 
 

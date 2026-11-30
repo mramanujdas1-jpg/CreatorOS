@@ -13,7 +13,7 @@ from .models.video import VideoJob
 from .automation.scheduler import start_scheduler
 from .config import settings
 from .database import Base, SessionLocal, engine
-from .mongo import attach_mongo_sync, hydrate_from_mongo, mongo_status
+from .mongo import attach_mongo_sync, hydrate_from_mongo, mongo_diagnostics
 from .routers import account, ai, analytics, automation, connections, media, video
 
 
@@ -100,4 +100,8 @@ app.include_router(video.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "mongodb": mongo_status()}
+    diag = mongo_diagnostics()
+    payload = {"status": "ok", "mongodb": diag["status"]}
+    if diag.get("detail"):
+        payload["mongodb_detail"] = diag["detail"]
+    return payload

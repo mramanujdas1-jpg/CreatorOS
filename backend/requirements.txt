@@ -13,3 +13,4 @@ pytest
 httpx
 pymongo
 dnspython
+certifi

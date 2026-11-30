@@ -1,9 +1,11 @@
 """Compatible MongoDB Atlas persistence layer alongside SQLAlchemy.
 Uses MONGODB_URL and MONGODB_DATABASE when configured; no-ops cleanly when unset."""
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any
 
+import certifi
 from pymongo import MongoClient
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session, sessionmaker
@@ -45,7 +47,14 @@ def get_mongo_client() -> MongoClient | None:
                 _client.close()
             except Exception:
                 pass
-        _client = MongoClient(url, serverSelectionTimeoutMS=5000)
+        kwargs: dict[str, Any] = {
+            "serverSelectionTimeoutMS": 8000,
+            "connectTimeoutMS": 10000,
+            "socketTimeoutMS": 10000,
+        }
+        if url.startswith("mongodb+srv://") or "tls=true" in url.lower() or "ssl=true" in url.lower():
+            kwargs["tlsCAFile"] = certifi.where()
+        _client = MongoClient(url, **kwargs)
         _client_url = url
     return _client
 
@@ -68,15 +77,33 @@ def reset_mongo_client() -> None:
     _client_url = ""
 
 
-def mongo_status() -> str:
-    client = get_mongo_client()
+def _sanitize_error(exc: Exception) -> str:
+    msg = f"{type(exc).__name__}: {exc}"
+    msg = re.sub(r"(mongodb(?:\+srv)?://)[^@\s]+@", r"\1***:***@", msg)
+    msg = re.sub(r"[A-Za-z0-9._%+\-]+:[^@\s]+@", "***:***@", msg)
+    return msg[:220]
+
+
+def mongo_diagnostics() -> dict[str, str]:
+    try:
+        client = get_mongo_client()
+    except Exception as exc:
+        safe = _sanitize_error(exc)
+        logger.warning("MongoDB client init failed: %s", safe)
+        return {"status": "error", "detail": safe}
     if client is None:
-        return "not_configured"
+        return {"status": "not_configured"}
     try:
         client.admin.command("ping")
-        return "connected"
-    except Exception:
-        return "error"
+        return {"status": "connected"}
+    except Exception as exc:
+        safe = _sanitize_error(exc)
+        logger.warning("MongoDB ping failed: %s", safe)
+        return {"status": "error", "detail": safe}
+
+
+def mongo_status() -> str:
+    return mongo_diagnostics()["status"]
 
 
 def _row_to_doc(obj: Any) -> tuple[str, dict[str, Any]]:
