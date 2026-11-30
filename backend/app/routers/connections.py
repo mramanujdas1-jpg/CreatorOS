@@ -1,4 +1,6 @@
 """Linking Instagram, Facebook and YouTube. Tokens never leave the server: the browser only ever sees names and statuses."""
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
@@ -14,6 +16,7 @@ from ..services import connection_service as service
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 PAGE = "/pages/social-accounts.html"
+logger = logging.getLogger(__name__)
 
 
 def _adapter(platform: str) -> PlatformAdapter:
@@ -25,10 +28,12 @@ def _adapter(platform: str) -> PlatformAdapter:
 
 def _ready(adapter: PlatformAdapter) -> None:
     if not adapter.configured():
+        logger.warning("OAuth start 503 for %s: provider credentials not configured.", adapter.name)
         raise HTTPException(status_code=503, detail=f"{adapter.label} is not set up on the server yet.")
     try:
         encryption._fernet()
-    except encryption.EncryptionNotConfigured:
+    except encryption.EncryptionNotConfigured as exc:
+        logger.warning("OAuth start 503 for %s: %s", adapter.name, exc)
         raise HTTPException(status_code=503, detail="Token encryption is not set up on the server yet.")
 
 

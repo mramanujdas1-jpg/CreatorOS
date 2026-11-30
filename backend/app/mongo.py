@@ -144,10 +144,10 @@ def attach_mongo_sync(session_factory: sessionmaker[Session]) -> None:
         deletes = session.info.pop("_mongo_deletes", [])
         if _hydrating or (not upserts and not deletes):
             return
-        mdb = get_mongo_db()
-        if mdb is None:
-            return
         try:
+            mdb = get_mongo_db()
+            if mdb is None:
+                return
             for table, doc in upserts:
                 if "_id" in doc:
                     mdb[table].replace_one({"_id": doc["_id"]}, doc, upsert=True)

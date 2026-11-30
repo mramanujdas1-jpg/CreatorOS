@@ -10,6 +10,10 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
+def _clean_env(name: str, default: str = "") -> str:
+    return (os.getenv(name) or default).strip().strip('"').strip("'")
+
+
 def _clerk_domain(publishable_key: str) -> str:
     """A Clerk publishable key looks like pk_test_<base64 of 'your-domain.clerk.accounts.dev$'>."""
     try:
@@ -60,25 +64,25 @@ def load_settings() -> Settings:
         clerk_jwks_url=os.getenv("CLERK_JWKS_URL", f"https://{domain}/.well-known/jwks.json" if domain else ""),
         scheduler_enabled=os.getenv("SCHEDULER_ENABLED", "true").lower() == "true",
         api_public_url=os.getenv("API_PUBLIC_URL", "http://localhost:8000").rstrip("/"),
-        token_encryption_key=os.getenv("TOKEN_ENCRYPTION_KEY", ""),
-        google_client_id=os.getenv("GOOGLE_CLIENT_ID", ""),
-        google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", ""),
+        token_encryption_key=_clean_env("TOKEN_ENCRYPTION_KEY"),
+        google_client_id=_clean_env("GOOGLE_CLIENT_ID"),
+        google_client_secret=_clean_env("GOOGLE_CLIENT_SECRET"),
         google_auth_url=os.getenv("GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth"),
         google_token_url=os.getenv("GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token"),
         google_revoke_url=os.getenv("GOOGLE_REVOKE_URL", "https://oauth2.googleapis.com/revoke"),
         google_api_base=os.getenv("GOOGLE_API_BASE", "https://www.googleapis.com").rstrip("/"),
-        instagram_app_id=os.getenv("INSTAGRAM_APP_ID", ""),
-        instagram_app_secret=os.getenv("INSTAGRAM_APP_SECRET", ""),
-        facebook_app_id=os.getenv("FACEBOOK_APP_ID", ""),
-        facebook_app_secret=os.getenv("FACEBOOK_APP_SECRET", ""),
+        instagram_app_id=_clean_env("INSTAGRAM_APP_ID"),
+        instagram_app_secret=_clean_env("INSTAGRAM_APP_SECRET"),
+        facebook_app_id=_clean_env("FACEBOOK_APP_ID"),
+        facebook_app_secret=_clean_env("FACEBOOK_APP_SECRET"),
         facebook_api_version=os.getenv("FACEBOOK_API_VERSION", "v26.0"),
-        linkedin_client_id=os.getenv("LINKEDIN_CLIENT_ID", ""),
-        linkedin_client_secret=os.getenv("LINKEDIN_CLIENT_SECRET", ""),
-        gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite",
+        linkedin_client_id=_clean_env("LINKEDIN_CLIENT_ID"),
+        linkedin_client_secret=_clean_env("LINKEDIN_CLIENT_SECRET"),
+        gemini_api_key=_clean_env("GEMINI_API_KEY"),
+        gemini_model=_clean_env("GEMINI_MODEL", "gemini-2.5-flash-lite") or "gemini-2.5-flash-lite",
         gemini_api_base=os.getenv("GEMINI_API_BASE", "https://generativelanguage.googleapis.com").rstrip("/"),
-        mongodb_url=(os.getenv("MONGODB_URL") or os.getenv("MONGODB_URI") or "").strip().strip('"').strip("'"),
-        mongodb_database=(os.getenv("MONGODB_DATABASE") or "creatoros").strip().strip('"').strip("'") or "creatoros",
+        mongodb_url=(_clean_env("MONGODB_URL") or _clean_env("MONGODB_URI")),
+        mongodb_database=_clean_env("MONGODB_DATABASE", "creatoros") or "creatoros",
     )
 
 

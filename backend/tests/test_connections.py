@@ -307,3 +307,38 @@ def test_linkedin_expired_token_without_refresh_raises_expired(client, mint, ses
         assert "expired" in res.json()["detail"].lower()
     finally:
         adapter.http = original
+
+
+def test_oauth_start_independent_of_mongodb_and_cleans_quoted_env(client, mint, session_factory, monkeypatch):
+    from cryptography.fernet import Fernet
+    from app import mongo
+    from app.config import load_settings
+    from app.security import encryption as enc_mod
+
+    raw_key = Fernet.generate_key().decode()
+    monkeypatch.setenv("TOKEN_ENCRYPTION_KEY", f'  "{raw_key}"  ')
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", " 'gid-1' ")
+    cleaned = load_settings()
+    assert cleaned.token_encryption_key == raw_key
+    assert cleaned.google_client_id == "gid-1"
+
+    # Simulate MongoDB failing during OAuthState commit: OAuth /start must still succeed
+    monkeypatch.setattr(
+        mongo.app_config,
+        "settings",
+        type(mongo.app_config.settings)(**{**mongo.app_config.settings.__dict__, "mongodb_url": "mongodb+srv://broken"}),
+    )
+    monkeypatch.setattr(mongo, "get_mongo_db", lambda: (_ for _ in ()).throw(RuntimeError("Atlas unreachable")))
+    mongo.attach_mongo_sync(session_factory)
+
+    h = signed_in(client, mint, "mongo_down_oauth")
+    for plat in ("youtube", "instagram", "facebook"):
+        res = client.post(f"/api/connections/{plat}/start", headers=h)
+        assert res.status_code == 200
+        assert "authorize_url" in res.json()
+
+    # Missing TOKEN_ENCRYPTION_KEY returns 503 with safe message
+    monkeypatch.setattr(enc_mod, "settings", type(enc_mod.settings)(**{**enc_mod.settings.__dict__, "token_encryption_key": ""}))
+    r503 = client.post("/api/connections/youtube/start", headers=h)
+    assert r503.status_code == 503
+    assert "encryption" in r503.json()["detail"].lower()
