@@ -65,8 +65,20 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CreatorOS API", lifespan=lifespan)
 
 # Only our own frontend may call the API from a browser. The session token travels in the Authorization header.
-app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
-                   allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type", "Authorization"])
+_allowed_origins = list(
+    dict.fromkeys(
+        [
+            *[o.strip().rstrip("/") for o in settings.frontend_origin.split(",") if o.strip()],
+            "https://creatoros-frontend-theta.vercel.app",
+        ]
+    )
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
 
 app.include_router(account.router)
 app.include_router(automation.router)

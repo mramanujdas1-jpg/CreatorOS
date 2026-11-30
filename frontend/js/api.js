@@ -26,8 +26,9 @@ export async function apiRequest(path, { method = "GET", body } = {}) {
     if (token) headers.Authorization = `Bearer ${token}`;
   } catch { /* not signed in or Clerk unavailable: the API will answer 401 */ }
   let response;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
       method,
       headers,
       body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,

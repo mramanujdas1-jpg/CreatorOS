@@ -8,5 +8,11 @@ export const CONTACT = {
   phone: "",
 };
 
-// Address of the CreatorOS API. Change it to the deployed API address when the site goes live.
-export const API_BASE_URL = "http://localhost:8000";
+// Address of the CreatorOS API. Uses localhost:8000 in local dev and Render in production.
+const isLocalHost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+
+export const API_BASE_URL = (
+  isLocalHost ? "http://localhost:8000" : "https://creatoros-7wyv.onrender.com"
+).replace(/\/+$/, "");
