@@ -60,14 +60,20 @@ def callback(platform: str, code: str | None = None, state: str | None = None, e
     """The platform sends the browser here. There is no login header on this request, so the user is found through 'state'."""
     adapter, target = _adapter(platform), f"{settings.frontend_origin}{PAGE}"
     if error or not code or not state:
+        logger.warning("OAuth callback for %s was cancelled or incomplete (provider error=%s).", platform, (error or "none")[:80])
         return RedirectResponse(f"{target}?error=denied")
     try:
         encryption._fernet()
         service.finish(db, adapter, code, state)
     except PlatformError as problem:
+        logger.warning("OAuth callback for %s failed: %s (%s)", platform, problem.code, problem)
         return RedirectResponse(f"{target}?error={problem.code}")
     except encryption.EncryptionNotConfigured:
+        logger.warning("OAuth callback for %s failed: token encryption is not configured.", platform)
         return RedirectResponse(f"{target}?error=server_not_ready")
+    except Exception as exc:
+        logger.error("OAuth callback for %s crashed: %s", platform, type(exc).__name__)
+        return RedirectResponse(f"{target}?error=server_error")
     return RedirectResponse(f"{target}?connected={platform}")
 
 

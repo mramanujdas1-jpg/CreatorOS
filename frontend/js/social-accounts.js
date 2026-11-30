@@ -13,6 +13,7 @@ const ERRORS = {
   expired: "The connection expired. Please connect again.",
   server_not_ready: "The server is not fully set up for connections yet.",
   provider_error: "The platform returned an error. Please try again.",
+  server_error: "Something went wrong on our server while connecting. Please try again.",
 };
 
 function el(tag, className, text) {
