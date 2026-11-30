@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy | CreatorOS</title>
+  <meta name="description" content="How CreatorOS collects, uses, stores, and protects account information, connected social accounts, media, and analytics.">
+  <meta name="theme-color" content="#FBF6EF">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container site-header__inner">
+      <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      <button class="menu-toggle" type="button" data-menu-toggle="site-nav" aria-expanded="false" aria-controls="site-nav">
+        <span class="visually-hidden">Menu</span><span class="menu-toggle__bars" aria-hidden="true"></span>
+      </button>
+      <nav id="site-nav" class="site-nav" aria-label="Main">
+        <a href="/#tour">Product</a>
+        <a href="/#modules">Modules</a>
+        <a href="/#roles">Roles</a>
+        <a href="/#security">Security</a>
+        <a href="/login.html">Log in</a>
+        <a class="btn btn-primary" href="/register.html">Create account</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="section">
+    <div class="container">
+      <article class="prose">
+        <h1>Privacy Policy</h1>
+        <p class="prose__meta">Last updated: 1 December 2026</p>
+
+        <h2>1. Overview</h2>
+        <p>This Privacy Policy describes how CreatorOS collects, uses, stores, and protects information when you use the CreatorOS web application, including social account connections, media editing tools, AI assistants, and analytics.</p>
+
+        <h2>2. Account Information</h2>
+        <ul>
+          <li>Authentication is handled by Clerk. CreatorOS stores your Clerk user identifier, chosen display name, account role (creator or seller), and optional workspace preferences (such as your chosen trend region).</li>
+          <li>CreatorOS does not store your login password.</li>
+        </ul>
+
+        <h2>3. Connected Social Accounts and Permissions</h2>
+        <ul>
+          <li>You connect external social accounts (such as YouTube, Instagram, Facebook, and LinkedIn) only through each platform's official OAuth authorization screen.</li>
+          <li>CreatorOS requests only the permissions you approve on the authorization screen (for example, read-only channel/profile insights or member publishing where explicitly enabled).</li>
+          <li>CreatorOS never asks for or stores your social media passwords.</li>
+          <li>OAuth access tokens and refresh tokens are encrypted at rest on the server and are never exposed to the browser. You may disconnect any platform at any time from Social Accounts.</li>
+        </ul>
+
+        <h2>4. Stored Media and Editing Projects</h2>
+        <ul>
+          <li>Images, videos, and audio files you upload or export are stored privately under your account and accessed only through short-lived signed links.</li>
+          <li>Video Studio timelines, content drafts, reminder schedules, and notifications are isolated per user account.</li>
+        </ul>
+
+        <h2>5. Analytics</h2>
+        <p>Analytics displays only metrics retrieved from your connected platforms (such as YouTube channel statistics and recent video metrics) or regional public charts you choose to view. When a platform hides or omits a metric, CreatorOS displays it as unavailable rather than estimating it.</p>
+
+        <h2>6. Data Security</h2>
+        <ul>
+          <li>All browser-to-server traffic uses HTTPS in production, and API requests require verified session tokens.</li>
+          <li>Social OAuth tokens are encrypted at rest using symmetric encryption keys stored only in server environment variables.</li>
+          <li>While we apply reasonable technical safeguards, no internet transmission or storage system can be guaranteed 100% secure.</li>
+        </ul>
+
+        <h2>7. Third-Party Services</h2>
+        <p>To operate CreatorOS features, limited data is processed by third-party infrastructure and API providers you choose to use:</p>
+        <ul>
+          <li><strong>Clerk:</strong> user authentication and session verification.</li>
+          <li><strong>Google / YouTube, Meta (Facebook &amp; Instagram), and LinkedIn:</strong> official OAuth connections, analytics retrieval, and approved publishing.</li>
+          <li><strong>Google Gemini API:</strong> generating content drafts, photo tag suggestions, channel metadata summaries, video edit plans, and audio subtitle transcriptions when you trigger AI tools.</li>
+          <li><strong>Hosting &amp; Database Providers (Vercel, Render, MongoDB Atlas):</strong> serving the web interface and persisting application records.</li>
+        </ul>
+
+        <h2>8. Your Rights and Data Deletion</h2>
+        <p>You can disconnect social accounts, delete uploaded media, and remove drafts or projects inside CreatorOS at any time. For complete account and data deletion instructions, visit our <a href="/data-deletion">Data Deletion page</a>.</p>
+
+        <h2>9. Contact for Privacy Requests</h2>
+        <p>If a direct support email is configured for this deployment, it appears below. Otherwise, you may submit privacy or data-deletion requests through the CreatorOS project support channel or repository issue tracker where this deployment is managed, or manage your connected data directly inside your CreatorOS workspace.</p>
+        <p data-contact-email>Direct privacy contact: <a href="#"></a></p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer theme-dark">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+          <p class="footer-about">A workspace for creators and sellers to manage social media work.</p>
+        </div>
+        <div>
+          <h2 class="footer-title">Product</h2>
+          <ul class="footer-list">
+            <li><a href="/#modules">Modules</a></li>
+            <li><a href="/#roles">Roles</a></li>
+            <li><a href="/#security">Security</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2 class="footer-title">Account</h2>
+          <ul class="footer-list">
+            <li><a href="/login.html">Log in</a></li>
+            <li><a href="/register.html">Create account</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2 class="footer-title">Legal and contact</h2>
+          <ul class="footer-list">
+            <li><a href="/privacy">Privacy Policy</a></li>
+            <li><a href="/terms">Terms of Service</a></li>
+            <li><a href="/data-deletion">Data Deletion</a></li>
+            <li data-contact-email><a href="#"></a></li>
+          </ul>
+        </div>
+      </div>
+      <p class="footer-bottom">&copy; <span data-year>2026</span> CreatorOS. All rights reserved.</p>
+    </div>
+  </footer>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
