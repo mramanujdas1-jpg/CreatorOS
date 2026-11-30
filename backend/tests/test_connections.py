@@ -195,22 +195,37 @@ def test_instagram_flow_matches_metas_documentation():
 
     def handler(request):
         seen.append(request)
-        if request.url.host == "api.instagram.com":
-            return httpx.Response(200, json={"data": [{"access_token": "SHORT", "user_id": 99, "permissions": "instagram_business_basic"}]})
-        if request.url.path == "/access_token":
-            return httpx.Response(200, json={"access_token": "LONG", "token_type": "bearer", "expires_in": 5184000})
-        return httpx.Response(200, json={"user_id": "17841", "username": "creator"})
+        if request.url.path.endswith("/oauth/access_token"):
+            if request.url.params.get("grant_type") == "fb_exchange_token":
+                return httpx.Response(200, json={"access_token": "LONG", "token_type": "bearer", "expires_in": 5184000})
+            return httpx.Response(200, json={"access_token": "SHORT", "token_type": "bearer"})
+        if request.url.path.endswith("/me/accounts"):
+            return httpx.Response(200, json={"data": [{"id": "page1", "name": "My Page", "instagram_business_account": {"id": "17841", "username": "creator"}}]})
+        return httpx.Response(200, json={"success": True})
+
     adapter = ADAPTERS["instagram"]
     original, adapter.http = adapter.http, httpx.Client(transport=httpx.MockTransport(handler))
     try:
-        url = adapter.authorize_url("S", "http://localhost:8000/api/connections/instagram/callback", "x")
-        assert url.startswith("https://www.instagram.com/oauth/authorize?") and "instagram_business_basic" in url and "state=S" in url
-        tokens = adapter.exchange_code("ABC123#_", "http://localhost:8000/api/connections/instagram/callback", "v")
+        url = adapter.authorize_url("S", "https://creatoros-7wyv.onrender.com/api/connections/instagram/callback", "x")
+        qs = parse_qs(urlparse(url).query)
+        assert url.startswith("https://www.facebook.com/v26.0/dialog/oauth?")
+        assert qs["client_id"] == ["test-ig-id"]
+        assert qs["config_id"] == ["test-ig-config-id"]
+        assert qs["response_type"] == ["code"]
+        assert qs["override_default_response_type"] == ["true"]
+        assert qs["state"] == ["S"]
+        assert qs["redirect_uri"] == ["https://creatoros-7wyv.onrender.com/api/connections/instagram/callback"]
+
+        tokens = adapter.exchange_code("ABC123#_", "https://creatoros-7wyv.onrender.com/api/connections/instagram/callback", "v")
         assert tokens.access_token == "LONG" and tokens.expires_in == 5184000
-        assert b"code=ABC123&" in seen[0].content or seen[0].content.endswith(b"code=ABC123")  # "#_" removed
-        assert seen[1].url.params["grant_type"] == "ig_exchange_token"
+        assert seen[0].url.params["code"] == "ABC123"
+        assert seen[1].url.params["grant_type"] == "fb_exchange_token"
+        assert seen[1].url.params["fb_exchange_token"] == "SHORT"
+
         info = adapter.account_info("LONG")
         assert (info.account_id, info.display_name) == ("17841", "@creator")
+        adapter.revoke("LONG")
+        assert seen[-1].method == "DELETE" and seen[-1].url.path.endswith("/me/permissions")
     finally:
         adapter.http = original
 

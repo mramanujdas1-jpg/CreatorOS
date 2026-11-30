@@ -41,6 +41,7 @@ class Settings:
     google_api_base: str
     instagram_app_id: str
     instagram_app_secret: str
+    instagram_login_config_id: str
     facebook_app_id: str
     facebook_app_secret: str
     facebook_api_version: str
@@ -73,6 +74,7 @@ def load_settings() -> Settings:
         google_api_base=os.getenv("GOOGLE_API_BASE", "https://www.googleapis.com").rstrip("/"),
         instagram_app_id=_clean_env("INSTAGRAM_APP_ID"),
         instagram_app_secret=_clean_env("INSTAGRAM_APP_SECRET"),
+        instagram_login_config_id=_clean_env("INSTAGRAM_LOGIN_CONFIG_ID"),
         facebook_app_id=_clean_env("FACEBOOK_APP_ID"),
         facebook_app_secret=_clean_env("FACEBOOK_APP_SECRET"),
         facebook_api_version=os.getenv("FACEBOOK_API_VERSION", "v26.0"),
