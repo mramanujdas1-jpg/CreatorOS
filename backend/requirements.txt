@@ -11,3 +11,5 @@ python-dotenv
 python-multipart
 pytest
 httpx
+pymongo
+dnspython

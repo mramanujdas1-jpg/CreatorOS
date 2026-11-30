@@ -48,7 +48,13 @@ class ContentDraft(Base):
     hashtags: Mapped[str] = mapped_column(String(500), default="")
     platform: Mapped[str] = mapped_column(String(20))
     media_file_id: Mapped[int | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True)
+    article_url: Mapped[str] = mapped_column(String(500), default="")
     trend_note: Mapped[str] = mapped_column(String(500), default="")
     status: Mapped[str] = mapped_column(String(20), default="pending_approval")  # pending_approval, approved, rejected
+    publish_status: Mapped[str] = mapped_column(String(30), default="")  # "", scheduled, publishing, published, failed
+    external_post_id: Mapped[str] = mapped_column(String(120), default="")
+    publish_error: Mapped[str] = mapped_column(String(500), default="")
+    scheduled_for: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

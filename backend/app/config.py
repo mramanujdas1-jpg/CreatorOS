@@ -45,6 +45,8 @@ class Settings:
     gemini_api_key: str
     gemini_model: str
     gemini_api_base: str
+    mongodb_url: str
+    mongodb_database: str
 
 
 def load_settings() -> Settings:
@@ -75,6 +77,8 @@ def load_settings() -> Settings:
         gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite",
         gemini_api_base=os.getenv("GEMINI_API_BASE", "https://generativelanguage.googleapis.com").rstrip("/"),
+        mongodb_url=os.getenv("MONGODB_URL", "").strip(),
+        mongodb_database=os.getenv("MONGODB_DATABASE", "creatoros").strip() or "creatoros",
     )
 
 

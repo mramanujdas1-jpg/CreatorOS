@@ -13,6 +13,7 @@ from .models.video import VideoJob
 from .automation.scheduler import start_scheduler
 from .config import settings
 from .database import Base, SessionLocal, engine
+from .mongo import attach_mongo_sync, hydrate_from_mongo, mongo_status
 from .routers import account, ai, analytics, automation, connections, media, video
 
 
@@ -34,6 +35,12 @@ def _ensure_schema_columns() -> None:
     _ensure_column("content_drafts", "media_file_id", "INTEGER REFERENCES media_files(id) ON DELETE SET NULL")
     _ensure_column("content_drafts", "hashtags", "VARCHAR(500) NOT NULL DEFAULT ''")
     _ensure_column("content_drafts", "trend_note", "VARCHAR(500) NOT NULL DEFAULT ''")
+    _ensure_column("content_drafts", "article_url", "VARCHAR(500) NOT NULL DEFAULT ''")
+    _ensure_column("content_drafts", "publish_status", "VARCHAR(30) NOT NULL DEFAULT ''")
+    _ensure_column("content_drafts", "external_post_id", "VARCHAR(120) NOT NULL DEFAULT ''")
+    _ensure_column("content_drafts", "publish_error", "VARCHAR(500) NOT NULL DEFAULT ''")
+    _ensure_column("content_drafts", "scheduled_for", "DATETIME")
+    _ensure_column("content_drafts", "published_at", "DATETIME")
     _ensure_column("users", "trend_region", "VARCHAR(8)")
 
 
@@ -55,6 +62,8 @@ def _recover_stuck_video_jobs() -> None:
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
     _ensure_schema_columns()
+    attach_mongo_sync(SessionLocal)
+    hydrate_from_mongo(SessionLocal)
     _recover_stuck_video_jobs()
     scheduler = start_scheduler() if settings.scheduler_enabled else None
     yield
@@ -91,4 +100,4 @@ app.include_router(video.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "mongodb": mongo_status()}

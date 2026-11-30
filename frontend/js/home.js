@@ -41,7 +41,7 @@ async function renderApprovals() {
   const body = $("#approvals-body");
   const allDrafts = await api.get("/api/drafts");
   const pending = allDrafts.filter((draft) => (draft.status || "pending_approval") === "pending_approval");
-  const approvedDownloads = allDrafts.filter((draft) => draft.status === "approved" && draft.video_url).slice(0, 3);
+  const approvedDownloads = allDrafts.filter((draft) => draft.status === "approved" && (draft.video_url || draft.platform === "linkedin")).slice(0, 3);
   if (!pending.length && !approvedDownloads.length) {
     body.replaceChildren(emptyBox("Nothing is waiting for you", "When it is time to post, the post proposed for you appears here for a yes or no."));
     return;
@@ -84,11 +84,30 @@ async function renderApprovals() {
   });
   approvedDownloads.forEach((draft) => {
     const row = el("li", "row"), main = el("div", "row__main"), actions = el("div", "toolbar");
-    main.append(el("p", "row__title", `${draft.title} (Approved)`), el("p", "row__meta", draft.note || "Ready to download."));
-    const dl = el("a", "btn btn-primary btn-sm", "Download video");
-    dl.href = draft.video_url;
-    dl.setAttribute("download", "");
-    actions.append(dl);
+    main.append(el("p", "row__title", `${draft.title} (Approved)`), el("p", "row__meta", draft.note || "Ready."));
+    if (draft.video_url) {
+      const dl = el("a", "btn btn-secondary btn-sm", "Download video");
+      dl.href = draft.video_url;
+      dl.setAttribute("download", "");
+      actions.append(dl);
+    }
+    if (draft.platform === "linkedin" && draft.publish_status !== "published") {
+      const pub = el("button", "btn btn-primary btn-sm", "Publish to LinkedIn");
+      pub.type = "button";
+      pub.addEventListener("click", async () => {
+        pub.disabled = true;
+        pub.textContent = "Publishing...";
+        try {
+          const out = await api.post(`/api/drafts/${draft.id}/publish`, {});
+          showToast(`Published to LinkedIn (${out.external_post_id || "ok"})`, "success");
+          await renderApprovals();
+        } catch (error) {
+          showToast(error.message, "error");
+          await renderApprovals();
+        }
+      });
+      actions.append(pub);
+    }
     row.append(main, actions);
     list.append(row);
   });

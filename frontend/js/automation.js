@@ -5,7 +5,7 @@ import { api } from "./api.js";
 import { showToast } from "./shared/toast.js";
 
 const $ = (id) => document.getElementById(id);
-const PLATFORM_LABEL = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+const PLATFORM_LABEL = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", linkedin: "LinkedIn", tiktok: "TikTok" };
 const DAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 
 function el(tag, className, text) {
@@ -100,6 +100,7 @@ async function loadDrafts() {
     main.append(el("p", "row__title", draft.title), el("p", "row__meta", `${PLATFORM_LABEL[draft.platform] || draft.platform} | ${draft.status.replace("_", " ")} | ${when(draft.created_at)}`));
     if (draft.caption) main.append(el("p", "row__meta", draft.caption));
     if (draft.hashtags) main.append(el("p", "row__meta", draft.hashtags));
+    if (draft.article_url) main.append(el("p", "row__meta", `Link: ${draft.article_url}`));
     if (draft.trend_note) main.append(el("p", "row__meta", `Trends: ${draft.trend_note}`));
     if (draft.note) main.append(el("p", "row__meta", draft.note));
     if (draft.video_url) {
@@ -127,13 +128,41 @@ async function loadDrafts() {
         button("Reject", decide("reject")),
       );
       row.append(actions);
-    } else if (draft.status === "approved" && draft.video_url) {
+    } else if (draft.status === "approved") {
       const actions = el("div", "toolbar");
-      const dl = el("a", "btn btn-primary btn-sm", "Download video");
-      dl.href = draft.video_url;
-      dl.setAttribute("download", "");
-      actions.append(dl);
-      row.append(actions);
+      if (draft.video_url) {
+        const dl = el("a", "btn btn-secondary btn-sm", "Download video");
+        dl.href = draft.video_url;
+        dl.setAttribute("download", "");
+        actions.append(dl);
+      }
+      if (draft.platform === "linkedin" && draft.publish_status !== "published") {
+        const pubBtn = el("button", "btn btn-primary btn-sm", "Publish to LinkedIn");
+        pubBtn.type = "button";
+        pubBtn.addEventListener("click", async () => {
+          pubBtn.disabled = true;
+          pubBtn.textContent = "Publishing...";
+          try {
+            const updated = await api.post(`/api/drafts/${draft.id}/publish`, {});
+            showToast(`Published to LinkedIn (${updated.external_post_id || "ok"})`, "success");
+            await Promise.all([loadDrafts(), loadNotifications()]);
+          } catch (error) {
+            fail(error);
+            await loadDrafts();
+          }
+        });
+        const schedInput = el("input", "input");
+        schedInput.type = "datetime-local";
+        schedInput.style.width = "auto";
+        const schedBtn = button("Schedule", async () => {
+          if (!schedInput.value) { showToast("Pick a date and time first.", "error"); await loadDrafts(); return; }
+          await api.post(`/api/drafts/${draft.id}/schedule`, { scheduled_for: new Date(schedInput.value).toISOString() });
+          showToast("LinkedIn post scheduled.", "success");
+          await loadDrafts();
+        });
+        actions.append(pubBtn, schedInput, schedBtn);
+      }
+      if (actions.children.length) row.append(actions);
     }
     return row;
   });
@@ -145,7 +174,12 @@ function setupDraftForm() {
     const title = $("draft-title").value.trim();
     if (!title) { showToast("Enter a title.", "error"); return; }
     try {
-      await api.post("/api/drafts", { title, caption: $("draft-caption").value, platform: $("draft-platform").value });
+      await api.post("/api/drafts", {
+        title,
+        caption: $("draft-caption").value,
+        platform: $("draft-platform").value,
+        article_url: $("draft-article-url")?.value.trim() || "",
+      });
       $("draft-form").reset();
       await Promise.all([loadDrafts(), loadNotifications()]);
     } catch (error) { fail(error); }

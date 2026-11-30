@@ -13,8 +13,10 @@ from ..models.automation import ContentDraft, Notification, ReminderPlan
 from ..models.media import MediaFile
 from ..models.user import User, utcnow
 from ..models.video import VideoJob
+from ..integrations.base import PlatformError
 from ..routers import media as media_router
 from ..services.gemini_service import AIError, gemini
+from ..services.linkedin_publish_service import publish_linkedin_draft
 from ..services.trend_service import fetch_youtube_trends
 from ..services.video_service import TEMPLATE_DURATION_CAPS, find_ffmpeg, run_video_job
 
@@ -214,6 +216,26 @@ def run_due_reminders(
             ).start()
         else:
             prepare_draft_job(plan.id, plan.user_id, source.id, media_router.MEDIA_DIR, db_factory=db_factory)
+
+    # Also publish any due, explicitly approved LinkedIn scheduled posts.
+    due_posts = db.scalars(
+        select(ContentDraft).where(
+            ContentDraft.platform == "linkedin",
+            ContentDraft.status == "approved",
+            ContentDraft.publish_status == "scheduled",
+            ContentDraft.scheduled_for.isnot(None),
+            ContentDraft.scheduled_for <= now_utc,
+        )
+    ).all()
+    for draft in due_posts:
+        owner = db.get(User, draft.user_id)
+        if not owner:
+            continue
+        try:
+            publish_linkedin_draft(db, draft, owner, media_router.MEDIA_DIR)
+        except PlatformError:
+            # Error and Notification are already persisted by publish_linkedin_draft.
+            pass
 
     db.commit()
     return fired

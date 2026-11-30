@@ -5,9 +5,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-Platform = Literal["instagram", "facebook", "youtube", "tiktok"]
+Platform = Literal["instagram", "facebook", "youtube", "linkedin", "tiktok"]
 Template = Literal["vertical_30s", "square_15s", "landscape_clean", "custom"]
-PLATFORM_NAMES = {"instagram": "Instagram", "facebook": "Facebook", "youtube": "YouTube", "tiktok": "TikTok"}
+PLATFORM_NAMES = {"instagram": "Instagram", "facebook": "Facebook", "youtube": "YouTube", "linkedin": "LinkedIn", "tiktok": "TikTok"}
 DAY_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -71,6 +71,7 @@ class DraftIn(BaseModel):
     hashtags: str = Field(default="", max_length=500)
     platform: Platform
     media_file_id: int | None = None
+    article_url: str = Field(default="", max_length=500)
     trend_note: str = Field(default="", max_length=500)
 
 
@@ -78,10 +79,15 @@ class DraftEditIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=150)
     caption: str | None = Field(default=None, max_length=2000)
     hashtags: str | None = Field(default=None, max_length=500)
+    article_url: str | None = Field(default=None, max_length=500)
 
 
 class DecisionIn(BaseModel):
     decision: Literal["approve", "reject"]
+
+
+class ScheduleIn(BaseModel):
+    scheduled_for: datetime
 
 
 class DraftOut(BaseModel):
@@ -92,8 +98,14 @@ class DraftOut(BaseModel):
     platform: str
     media_file_id: int | None = None
     video_url: str | None = None
+    article_url: str = ""
     trend_note: str = ""
     status: str
+    publish_status: str = ""
+    external_post_id: str = ""
+    publish_error: str = ""
+    scheduled_for: datetime | None = None
+    published_at: datetime | None = None
     created_at: datetime
     decided_at: datetime | None
     model_config = {"from_attributes": True}
@@ -101,6 +113,14 @@ class DraftOut(BaseModel):
     @computed_field
     @property
     def note(self) -> str | None:
+        if self.publish_status == "published" and self.external_post_id:
+            return f"Published to {PLATFORM_NAMES.get(self.platform, self.platform)} (ID: {self.external_post_id})."
+        if self.publish_status == "scheduled" and self.scheduled_for:
+            return f"Scheduled for {PLATFORM_NAMES.get(self.platform, self.platform)}."
+        if self.publish_status == "failed" and self.publish_error:
+            return f"Publish failed: {self.publish_error}"
         if self.status == "approved":
+            if self.platform == "linkedin":
+                return "Approved. Click Publish to LinkedIn or schedule this post."
             return f"Approved. Download the video or copy the caption to post to {PLATFORM_NAMES.get(self.platform, self.platform)}. Publishing is not available yet."
         return None
