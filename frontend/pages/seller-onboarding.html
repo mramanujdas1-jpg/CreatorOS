@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Brand Onboarding | CreatorOS</title>
+  <meta name="description" content="Set up your brand name, business type, products, target audience, goals and budget before opening your seller workspace.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FBF6EF">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/workspace.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+</head>
+<body class="app" data-page="seller-onboarding" data-role="seller">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace">
+      <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      <nav class="sidebar__nav" id="sidebar-nav" aria-label="Workspace navigation"></nav>
+      <div class="sidebar__account" id="sidebar-account"></div>
+    </aside>
+    <div class="app-main">
+      <header class="topbar">
+        <button class="menu-toggle" type="button" data-menu-toggle="sidebar" aria-expanded="false" aria-controls="sidebar">
+          <span class="visually-hidden">Menu</span><span class="menu-toggle__bars" aria-hidden="true"></span>
+        </button>
+        <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      </header>
+      <main id="main" class="app-content">
+        <div class="page-head">
+          <h1>Set up your Brand &amp; Business</h1>
+          <p class="page-head__intro">Complete your business profile once so CreatorOS can tailor content ideas and campaign tools to your business.</p>
+        </div>
+        <section class="panel" style="max-width: 48rem;">
+          <h2>Business details</h2>
+          <form id="seller-onboard-form">
+            <div class="form-grid">
+              <div class="field">
+                <label for="so-brand-name">Brand / Company Name</label>
+                <input class="input" id="so-brand-name" type="text" maxlength="120" required placeholder="e.g. Aura Skincare">
+              </div>
+              <div class="field">
+                <label for="so-business-type">Type of Business</label>
+                <select class="input" id="so-business-type" required>
+                  <option value="ecommerce">D2C / E-commerce</option>
+                  <option value="fashion">Fashion &amp; Apparel</option>
+                  <option value="skincare">Skincare &amp; Beauty</option>
+                  <option value="tech">Tech &amp; Electronics</option>
+                  <option value="fitness">Fitness &amp; Nutrition</option>
+                  <option value="food">Food &amp; Beverage</option>
+                  <option value="saas">SaaS &amp; B2B Software</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="so-audience">Target Audience</label>
+                <input class="input" id="so-audience" type="text" maxlength="200" required placeholder="e.g. Young adults 18-35 in India">
+              </div>
+              <div class="field">
+                <label for="so-budget">Campaign Budget</label>
+                <input class="input" id="so-budget" type="text" maxlength="60" required placeholder="e.g. $2,000 / month">
+              </div>
+              <div class="field">
+                <label for="so-goals">Primary Goals</label>
+                <input class="input" id="so-goals" type="text" maxlength="300" required placeholder="e.g. Product launch, Reels UGC &amp; sales">
+              </div>
+              <div class="field">
+                <label for="so-website">Website (optional)</label>
+                <input class="input" id="so-website" type="url" maxlength="250" placeholder="https://yourbrand.com">
+              </div>
+            </div>
+            <div class="field">
+              <label for="so-products">Products or Services</label>
+              <textarea class="input" id="so-products" rows="3" maxlength="600" required placeholder="Describe the products or services you want creators to promote."></textarea>
+            </div>
+            <div class="toolbar">
+              <button class="btn btn-primary" type="submit" id="so-submit-btn">Save &amp; Open Seller Home</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+  </div>
+  <div class="scrim" data-menu-scrim></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

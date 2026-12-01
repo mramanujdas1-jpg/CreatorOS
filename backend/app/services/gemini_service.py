@@ -112,6 +112,50 @@ class GeminiClient:
             "hashtags": [str(t).lstrip("#").strip()[:40] for t in (parsed.get("hashtags") or [])[:12] if str(t).strip()],
         }
 
+    def generate_brand_content_ideas(
+        self,
+        *,
+        brand_name: str,
+        business_type: str,
+        products: str,
+        target_audience: str,
+        goals: str,
+    ) -> dict:
+        prompt = (
+            "You are a brand content strategist helping a product seller or business plan creator campaigns. "
+            "Return valid JSON only with keys: "
+            "summary (string, 1-2 sentences), "
+            "ideas (array of 4 objects, each with keys: title (string), format (string, e.g. '30s Reel' or 'YouTube Demo'), "
+            "platform (string, e.g. 'Instagram' or 'YouTube'), hook (string), brief (string)). "
+            f"Brand: {brand_name}. Business type: {business_type}. "
+            f"Products/Services: {products or 'general products'}. "
+            f"Target audience: {target_audience or 'general consumers'}. "
+            f"Goals: {goals or 'brand awareness and sales'}."
+        )
+        raw = self._call([{"text": prompt}], json_mode=True).strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`")
+            if raw.startswith("json"):
+                raw = raw[4:].strip()
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return {"summary": raw[:300], "ideas": []}
+        ideas = []
+        for item in (parsed.get("ideas") or [])[:5]:
+            if isinstance(item, dict):
+                ideas.append({
+                    "title": str(item.get("title") or "")[:140],
+                    "format": str(item.get("format") or "")[:60],
+                    "platform": str(item.get("platform") or "")[:40],
+                    "hook": str(item.get("hook") or "")[:200],
+                    "brief": str(item.get("brief") or "")[:400],
+                })
+        return {
+            "summary": str(parsed.get("summary") or "")[:400],
+            "ideas": ideas,
+        }
+
     def suggest_tags(self, *, image_bytes: bytes, mime_type: str) -> list[str]:
         if len(image_bytes) > MAX_INLINE_IMAGE_BYTES:
             raise AIError("This photo is too large for AI tagging (max 15 MB).", 413)

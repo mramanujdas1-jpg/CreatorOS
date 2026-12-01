@@ -186,7 +186,125 @@ function setupDraftForm() {
   });
 }
 
+const ACTION_LABEL = {
+  upload_reminder: "Upload reminders",
+  prepare_draft: "Auto-prepare draft (requires approval)",
+  publish_scheduled_approved: "Publish explicitly approved scheduled posts",
+};
+
+let autopilotPausedAll = false;
+
+async function loadAutopilotHistory() {
+  const logs = await api.get("/api/automation/autopilot/history");
+  fillList($("autopilot-history-list"), logs, "No Autopilot actions recorded yet.", (item) => {
+    const row = el("li", "row");
+    const main = el("div", "row__main");
+    main.append(
+      el("p", "row__title", `${PLATFORM_LABEL[item.platform] || item.platform} · ${item.action} (${item.status})`),
+      el("p", "row__meta", item.detail || ""),
+      el("p", "row__meta", `${item.mode} mode · ${when(item.created_at)}`)
+    );
+    row.append(main);
+    return row;
+  });
+}
+
+async function loadAutopilot() {
+  const data = await api.get("/api/automation/autopilot");
+  autopilotPausedAll = Boolean(data.paused_all);
+  $("autopilot-safety-note").textContent = data.safety_note;
+
+  const pauseBtn = $("autopilot-pause-btn");
+  pauseBtn.textContent = autopilotPausedAll ? "Resume automation" : "Pause all automation";
+  pauseBtn.className = `btn ${autopilotPausedAll ? "btn-primary" : "btn-secondary"} btn-sm`;
+  $("autopilot-pause-status").textContent = autopilotPausedAll
+    ? "All automated actions are currently paused."
+    : "Autopilot is active according to each platform's mode below.";
+
+  const container = $("autopilot-platforms");
+  container.replaceChildren();
+
+  data.platforms.forEach((p) => {
+    const card = el("div", "row");
+    card.style.flexDirection = "column";
+    card.style.alignItems = "stretch";
+    card.style.gap = "0.6rem";
+
+    const head = el("div", "toolbar");
+    head.style.justifyContent = "space-between";
+    head.append(el("strong", "", p.label), el("span", "row__meta", p.unavailable_note));
+
+    const form = el("form", "form-grid");
+    const modeField = el("div", "field");
+    const modeLabel = el("label", "", "Mode");
+    const modeSel = el("select", "input");
+    [
+      ["manual", "Manual (do nothing automatically)"],
+      ["copilot", "Copilot (suggest, you approve)"],
+      ["controlled", "Controlled (only allowed actions)"],
+    ].forEach(([val, text]) => modeSel.append(new Option(text, val, false, val === p.mode)));
+    modeField.append(modeLabel, modeSel);
+
+    const actionsField = el("div", "field");
+    actionsField.append(el("span", "row__meta", "Allowed actions"));
+    const checkboxes = [];
+    p.supported_actions.forEach((act) => {
+      const lbl = el("label", "choice");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = act;
+      box.checked = p.allowed_actions.includes(act);
+      lbl.append(box, el("span", "", ACTION_LABEL[act] || act));
+      actionsField.append(lbl);
+      checkboxes.push(box);
+    });
+
+    const saveBtn = el("button", "btn btn-primary btn-sm", `Save ${p.label}`);
+    saveBtn.type = "submit";
+    const saveWrap = el("div", "field");
+    saveWrap.style.alignSelf = "end";
+    saveWrap.append(saveBtn);
+
+    form.append(modeField, actionsField, saveWrap);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      saveBtn.disabled = true;
+      try {
+        const allowed_actions = checkboxes.filter((b) => b.checked).map((b) => b.value);
+        await api.put(`/api/automation/autopilot/${p.platform}`, { mode: modeSel.value, allowed_actions });
+        showToast(`${p.label} Autopilot updated.`, "success");
+        await loadAutopilotHistory();
+      } catch (err) {
+        fail(err);
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    card.append(head, form);
+    container.append(card);
+  });
+}
+
+function setupAutopilotPause() {
+  const btn = $("autopilot-pause-btn");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      await api.put("/api/automation/autopilot/pause-all", { paused: !autopilotPausedAll });
+      showToast(!autopilotPausedAll ? "All automation paused." : "Automation resumed.", "success");
+      await Promise.all([loadAutopilot(), loadAutopilotHistory()]);
+    } catch (err) {
+      fail(err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 export async function initAutomation() {
+  setupAutopilotPause();
   setupPlanForm();
   setupDraftForm();
   $("notif-read-all").addEventListener("click", async () => { try { await api.post("/api/notifications/read-all"); await loadNotifications(); } catch (error) { fail(error); } });
@@ -197,7 +315,7 @@ export async function initAutomation() {
     showToast(result === "granted" ? "Desktop alerts are on while this page is open." : "Desktop alerts stay off.", result === "granted" ? "success" : "info");
   });
   try {
-    await Promise.all([loadNotifications(), loadPlans(), loadDrafts()]);
+    await Promise.all([loadAutopilot(), loadAutopilotHistory(), loadNotifications(), loadPlans(), loadDrafts()]);
   } catch (error) { fail(error); }
   setInterval(() => loadNotifications().catch(() => {}), 30000);
 }

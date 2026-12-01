@@ -9,7 +9,7 @@ from ..config import settings
 from ..database import get_db
 from ..integrations.base import PlatformError
 from ..models.user import User
-from ..security.permissions import current_user
+from ..security.permissions import require_role
 from ..services import analytics_service
 from ..services.gemini_service import AIError, gemini
 
@@ -29,7 +29,7 @@ class RegionIn(BaseModel):
 
 
 @router.get("/overview")
-def overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def overview(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     try:
         return analytics_service.fetch_channel_analytics(db, user)
     except PlatformError as problem:
@@ -37,7 +37,7 @@ def overview(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 
 @router.get("/regions")
-def regions(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def regions(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     return {
         "saved_region": user.trend_region,
         "regions": analytics_service.fetch_regions(db, user),
@@ -45,14 +45,14 @@ def regions(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 
 @router.patch("/region")
-def save_region(data: RegionIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def save_region(data: RegionIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     user.trend_region = data.region_code
     db.commit()
     return {"region_code": user.trend_region}
 
 
 @router.get("/trends")
-def trends(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def trends(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     try:
         return analytics_service.fetch_regional_trends(db, user)
     except PlatformError as problem:
@@ -60,7 +60,7 @@ def trends(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 
 @router.post("/content-analyzer")
-def content_analyzer(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def content_analyzer(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     try:
         data = analytics_service.fetch_channel_analytics(db, user)
     except PlatformError as problem:

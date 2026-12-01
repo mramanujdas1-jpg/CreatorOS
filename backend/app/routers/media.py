@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import jwt
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -18,7 +18,7 @@ from ..config import settings
 from ..database import get_db
 from ..models.media import MediaFile
 from ..models.user import User
-from ..security.permissions import current_user
+from ..security.permissions import require_role
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -34,6 +34,7 @@ class MediaOut(BaseModel):
     id: int
     name: str
     kind: str
+    mime: str = ""
     size_bytes: int
     tags: str
     suggested_tags: str
@@ -57,12 +58,25 @@ def _secret() -> str:
     return hashlib.sha256((settings.token_encryption_key + ":media-links").encode()).hexdigest()
 
 
-def _out(item: MediaFile) -> MediaOut:
+def _public_base_url(request: Request | None = None) -> str:
+    configured = settings.api_public_url.rstrip("/")
+    if request is not None:
+        req_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+        hostname = req_host.split(":")[0].lower()
+        is_default_local = configured in ("http://localhost:8000", "http://127.0.0.1:8000", "")
+        if is_default_local and hostname and hostname not in ("localhost", "127.0.0.1", "testserver"):
+            proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+            return f"{proto}://{req_host}".rstrip("/")
+    return configured
+
+
+def _out(item: MediaFile, request: Request | None = None) -> MediaOut:
     expires = datetime.now(timezone.utc) + timedelta(minutes=30)
     token = jwt.encode({"mid": item.id, "exp": expires}, _secret(), algorithm="HS256")
-    return MediaOut(id=item.id, name=item.original_name, kind=item.kind, size_bytes=item.size_bytes, tags=item.tags,
+    base_url = _public_base_url(request)
+    return MediaOut(id=item.id, name=item.original_name, kind=item.kind, mime=item.mime, size_bytes=item.size_bytes, tags=item.tags,
                     suggested_tags=item.suggested_tags or "", folder=item.folder or "", created_at=item.created_at,
-                    url=f"{settings.api_public_url}/api/media/file/{token}")
+                    url=f"{base_url}/api/media/file/{token}")
 
 
 def _path(item: MediaFile) -> Path:
@@ -104,7 +118,7 @@ def _signature_ok(ext: str, head: bytes) -> bool:
 
 
 @router.get("", response_model=list[MediaOut])
-def list_media(kind: str | None = None, q: str | None = None, folder: str | None = None, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_media(request: Request, kind: str | None = None, q: str | None = None, folder: str | None = None, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     query = select(MediaFile).where(MediaFile.user_id == user.id)
     if kind in ("image", "video", "audio"):
         query = query.where(MediaFile.kind == kind)
@@ -113,20 +127,25 @@ def list_media(kind: str | None = None, q: str | None = None, folder: str | None
     if q and q.strip():
         like = f"%{q.strip()}%"
         query = query.where(or_(MediaFile.original_name.ilike(like), MediaFile.tags.ilike(like)))
-    return [_out(item) for item in db.scalars(query.order_by(MediaFile.id.desc()).limit(200)).all()]
+    return [_out(item, request) for item in db.scalars(query.order_by(MediaFile.id.desc()).limit(200)).all()]
 
 
 @router.post("", response_model=MediaOut, status_code=201)
-async def upload(file: UploadFile = File(...), user: User = Depends(current_user), db: Session = Depends(get_db)):
+async def upload(request: Request, file: UploadFile = File(...), user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     ext = Path(file.filename or "").suffix.lower()
     mime = IMAGE_TYPES.get(ext) or VIDEO_TYPES.get(ext) or AUDIO_TYPES.get(ext)
     if not mime:
         raise HTTPException(status_code=415, detail="That file type is not allowed. Use MP4, MOV, WebM, MKV, JPG, PNG, WebP, GIF, MP3, WAV, M4A, AAC or OGG.")
     kind = "image" if ext in IMAGE_TYPES else ("audio" if ext in AUDIO_TYPES else "video")
+    declared_ct = (file.content_type or "").split(";")[0].strip().lower()
+    if declared_ct and declared_ct != "application/octet-stream" and not declared_ct.startswith(f"{kind}/"):
+        raise HTTPException(status_code=415, detail=f"Unsupported content type '{declared_ct}' for a {kind} file.")
     count = db.scalar(select(func.count()).select_from(MediaFile).where(MediaFile.user_id == user.id))
     if count >= MAX_FILES:
         raise HTTPException(status_code=409, detail=f"The library is full ({MAX_FILES} files). Delete some files first.")
     head = await file.read(16)
+    if len(head) == 0:
+        raise HTTPException(status_code=400, detail="The selected file is empty (0 bytes).")
     if not _signature_ok(ext, head):
         raise HTTPException(status_code=415, detail="This file does not look like a real " + ext.lstrip(".").upper() + " file.")
 
@@ -151,7 +170,7 @@ async def upload(file: UploadFile = File(...), user: User = Depends(current_user
                      kind=kind, mime=mime, size_bytes=size, tags="")
     db.add(item)
     db.commit()
-    return _out(item)
+    return _out(item, request)
 
 
 @router.get("/file/{token}")
@@ -168,7 +187,7 @@ def serve(token: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/{media_id}", response_model=MediaOut)
-def set_tags(media_id: int, data: TagsIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def set_tags(request: Request, media_id: int, data: TagsIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     item = _own(db, user, media_id)
     seen: list[str] = []
     for tag in data.tags.split(","):
@@ -179,19 +198,19 @@ def set_tags(media_id: int, data: TagsIn, user: User = Depends(current_user), db
     if data.clear_suggestions:
         item.suggested_tags = ""
     db.commit()
-    return _out(item)
+    return _out(item, request)
 
 
 @router.patch("/{media_id}/folder", response_model=MediaOut)
-def set_folder(media_id: int, data: FolderIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def set_folder(request: Request, media_id: int, data: FolderIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     item = _own(db, user, media_id)
     item.folder = data.folder.strip()[:80]
     db.commit()
-    return _out(item)
+    return _out(item, request)
 
 
 @router.get("/{media_id}/probe")
-def probe_media(media_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def probe_media(media_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     from ..services.video_service import probe_media_file
     item = _own(db, user, media_id)
     path = _path(item)
@@ -201,7 +220,7 @@ def probe_media(media_id: int, user: User = Depends(current_user), db: Session =
 
 
 @router.delete("/{media_id}", status_code=204)
-def delete(media_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete(media_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     item = _own(db, user, media_id)
     _path(item).unlink(missing_ok=True)
     db.delete(item)

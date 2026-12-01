@@ -1,11 +1,14 @@
 """Reminder plans, notifications and the approval queue. Every query is limited to the signed-in user."""
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..integrations.base import PlatformError
-from ..models.automation import ContentDraft, Notification, ReminderPlan
+from ..models.automation import AutomationRule, AutopilotLog, AutopilotSetting, ContentDraft, Notification, ReminderPlan
 from ..models.media import MediaFile
 from ..models.user import User, utcnow
 from ..schemas.automation import (
@@ -21,7 +24,7 @@ from ..schemas.automation import (
     PlanToggle,
     ScheduleIn,
 )
-from ..security.permissions import current_user
+from ..security.permissions import require_role
 from ..services.linkedin_publish_service import publish_linkedin_draft
 from . import media as media_router
 
@@ -64,12 +67,12 @@ def _draft_out(db: Session, draft: ContentDraft) -> DraftOut:
 
 
 @router.get("/automation/plans", response_model=list[PlanOut])
-def list_plans(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_plans(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     return db.scalars(select(ReminderPlan).where(ReminderPlan.user_id == user.id).order_by(ReminderPlan.id)).all()
 
 
 @router.post("/automation/plans", response_model=PlanOut, status_code=201)
-def create_plan(data: PlanIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_plan(data: PlanIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     count = len(db.scalars(select(ReminderPlan.id).where(ReminderPlan.user_id == user.id)).all())
     if count >= MAX_PLANS:
         raise HTTPException(status_code=409, detail=f"You can have at most {MAX_PLANS} reminder plans.")
@@ -92,7 +95,7 @@ def create_plan(data: PlanIn, user: User = Depends(current_user), db: Session = 
 
 
 @router.patch("/automation/plans/{plan_id}", response_model=PlanOut)
-def toggle_plan(plan_id: int, data: PlanToggle, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def toggle_plan(plan_id: int, data: PlanToggle, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     plan = _own_plan(db, user, plan_id)
     plan.enabled = data.enabled
     db.commit()
@@ -100,31 +103,31 @@ def toggle_plan(plan_id: int, data: PlanToggle, user: User = Depends(current_use
 
 
 @router.delete("/automation/plans/{plan_id}", status_code=204)
-def delete_plan(plan_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_plan(plan_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     db.delete(_own_plan(db, user, plan_id))
     db.commit()
 
 
 @router.get("/notifications", response_model=list[NotificationOut])
-def list_notifications(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_notifications(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     return db.scalars(select(Notification).where(Notification.user_id == user.id)
                       .order_by(Notification.id.desc()).limit(50)).all()
 
 
 @router.post("/notifications/read-all", status_code=204)
-def read_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def read_all(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     db.execute(update(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None)).values(read_at=utcnow()))
     db.commit()
 
 
 @router.get("/drafts", response_model=list[DraftOut])
-def list_drafts(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_drafts(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     rows = db.scalars(select(ContentDraft).where(ContentDraft.user_id == user.id).order_by(ContentDraft.id.desc()).limit(50)).all()
     return [_draft_out(db, d) for d in rows]
 
 
 @router.post("/drafts", response_model=DraftOut, status_code=201)
-def create_draft(data: DraftIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_draft(data: DraftIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     """Adds an item to the approval queue."""
     if data.media_file_id is not None:
         item = db.scalar(select(MediaFile).where(MediaFile.id == data.media_file_id, MediaFile.user_id == user.id))
@@ -148,7 +151,7 @@ def create_draft(data: DraftIn, user: User = Depends(current_user), db: Session 
 
 
 @router.patch("/drafts/{draft_id}", response_model=DraftOut)
-def edit_draft(draft_id: int, data: DraftEditIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def edit_draft(draft_id: int, data: DraftEditIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     draft = db.scalar(select(ContentDraft).where(ContentDraft.id == draft_id, ContentDraft.user_id == user.id))
     if not draft:
         raise HTTPException(status_code=404, detail="Not found.")
@@ -167,7 +170,7 @@ def edit_draft(draft_id: int, data: DraftEditIn, user: User = Depends(current_us
 
 
 @router.post("/drafts/{draft_id}/decision", response_model=DraftOut)
-def decide(draft_id: int, data: DecisionIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def decide(draft_id: int, data: DecisionIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     draft = db.scalar(select(ContentDraft).where(ContentDraft.id == draft_id, ContentDraft.user_id == user.id))
     if not draft:
         raise HTTPException(status_code=404, detail="Not found.")
@@ -180,7 +183,7 @@ def decide(draft_id: int, data: DecisionIn, user: User = Depends(current_user), 
 
 
 @router.post("/drafts/{draft_id}/publish", response_model=DraftOut)
-def publish_draft(draft_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def publish_draft(draft_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     draft = db.scalar(select(ContentDraft).where(ContentDraft.id == draft_id, ContentDraft.user_id == user.id))
     if not draft:
         raise HTTPException(status_code=404, detail="Not found.")
@@ -195,7 +198,7 @@ def publish_draft(draft_id: int, user: User = Depends(current_user), db: Session
 
 
 @router.post("/drafts/{draft_id}/schedule", response_model=DraftOut)
-def schedule_draft(draft_id: int, data: ScheduleIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def schedule_draft(draft_id: int, data: ScheduleIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     draft = db.scalar(select(ContentDraft).where(ContentDraft.id == draft_id, ContentDraft.user_id == user.id))
     if not draft:
         raise HTTPException(status_code=404, detail="Not found.")
@@ -212,3 +215,216 @@ def schedule_draft(draft_id: int, data: ScheduleIn, user: User = Depends(current
     draft.publish_error = ""
     db.commit()
     return _draft_out(db, draft)
+
+
+class RuleIn(BaseModel):
+    platform: Literal["instagram", "youtube", "facebook"] = "instagram"
+    rule_type: Literal["comment_reply", "story_reply", "dm_auto", "auto_upload", "auto_reel", "auto_content"]
+    name: str = Field(min_length=2, max_length=120)
+    trigger_keywords: str = Field(default="", max_length=300)
+    reply_template: str = Field(default="", max_length=600)
+    ai_smart_reply: bool = True
+    enabled: bool = True
+
+
+class RulePatchIn(BaseModel):
+    enabled: bool | None = None
+    ai_smart_reply: bool | None = None
+    reply_template: str | None = Field(default=None, max_length=600)
+    trigger_keywords: str | None = Field(default=None, max_length=300)
+
+
+def _rule_out(rule: AutomationRule) -> dict:
+    return {
+        "id": rule.id,
+        "platform": rule.platform,
+        "rule_type": rule.rule_type,
+        "name": rule.name,
+        "trigger_keywords": rule.trigger_keywords,
+        "reply_template": rule.reply_template,
+        "ai_smart_reply": rule.ai_smart_reply,
+        "enabled": rule.enabled,
+        "created_at": rule.created_at,
+    }
+
+
+@router.get("/automation/rules")
+def list_rules(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    rows = db.scalars(select(AutomationRule).where(AutomationRule.user_id == user.id).order_by(AutomationRule.id.desc())).all()
+    return [_rule_out(r) for r in rows]
+
+
+@router.post("/automation/rules", status_code=201)
+def create_rule(data: RuleIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    rule = AutomationRule(
+        user_id=user.id,
+        platform=data.platform,
+        rule_type=data.rule_type,
+        name=data.name.strip(),
+        trigger_keywords=data.trigger_keywords.strip(),
+        reply_template=data.reply_template.strip(),
+        ai_smart_reply=data.ai_smart_reply,
+        enabled=data.enabled,
+    )
+    db.add(rule)
+    db.commit()
+    db.refresh(rule)
+    return _rule_out(rule)
+
+
+@router.patch("/automation/rules/{rule_id}")
+def update_rule(rule_id: int, data: RulePatchIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    rule = db.scalar(select(AutomationRule).where(AutomationRule.id == rule_id, AutomationRule.user_id == user.id))
+    if not rule:
+        raise HTTPException(status_code=404, detail="Automation rule not found.")
+    if data.enabled is not None:
+        rule.enabled = data.enabled
+    if data.ai_smart_reply is not None:
+        rule.ai_smart_reply = data.ai_smart_reply
+    if data.reply_template is not None:
+        rule.reply_template = data.reply_template.strip()
+    if data.trigger_keywords is not None:
+        rule.trigger_keywords = data.trigger_keywords.strip()
+    db.commit()
+    db.refresh(rule)
+    return _rule_out(rule)
+
+
+@router.delete("/automation/rules/{rule_id}", status_code=204)
+def delete_rule(rule_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    rule = db.scalar(select(AutomationRule).where(AutomationRule.id == rule_id, AutomationRule.user_id == user.id))
+    if not rule:
+        raise HTTPException(status_code=404, detail="Automation rule not found.")
+    db.delete(rule)
+    db.commit()
+
+
+# ---- Per-platform Autopilot settings, Pause-All switch, and Action History ----
+
+AUTOPILOT_PLATFORMS: dict[str, dict] = {
+    "youtube": {
+        "label": "YouTube",
+        "supported_actions": ["upload_reminder", "prepare_draft"],
+        "unavailable_note": "Direct video upload and comment replies are not available yet (requires YouTube OAuth verification).",
+    },
+    "instagram": {
+        "label": "Instagram",
+        "supported_actions": ["upload_reminder", "prepare_draft"],
+        "unavailable_note": "Comments, DMs, and story replies are waiting for Meta approval.",
+    },
+    "facebook": {
+        "label": "Facebook",
+        "supported_actions": ["upload_reminder", "prepare_draft"],
+        "unavailable_note": "Page publishing and comment automation are waiting for Meta approval.",
+    },
+    "linkedin": {
+        "label": "LinkedIn",
+        "supported_actions": ["publish_scheduled_approved"],
+        "unavailable_note": "LinkedIn supports approved member post scheduling only. No comment or video automation.",
+    },
+}
+
+
+class PauseAllIn(BaseModel):
+    paused: bool
+
+
+class AutopilotPlatformIn(BaseModel):
+    mode: Literal["manual", "copilot", "controlled"]
+    allowed_actions: list[str] = Field(default_factory=list)
+
+
+@router.get("/automation/autopilot")
+def get_autopilot_settings(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    rows = db.scalars(select(AutopilotSetting).where(AutopilotSetting.user_id == user.id)).all()
+    by_platform = {r.platform: r for r in rows}
+    platforms = []
+    for plat, meta in AUTOPILOT_PLATFORMS.items():
+        row = by_platform.get(plat)
+        allowed = [a for a in (row.allowed_actions.split(",") if row and row.allowed_actions else []) if a in meta["supported_actions"]]
+        platforms.append({
+            "platform": plat,
+            "label": meta["label"],
+            "mode": row.mode if row else "copilot",
+            "allowed_actions": allowed if row else list(meta["supported_actions"]),
+            "supported_actions": meta["supported_actions"],
+            "unavailable_note": meta["unavailable_note"],
+        })
+    return {
+        "paused_all": bool(user.autopilot_paused),
+        "safety_note": "Personal or sensitive conversations always stay manual. Nothing publishes without approval unless a supported Controlled action is enabled.",
+        "platforms": platforms,
+    }
+
+
+@router.put("/automation/autopilot/pause-all")
+def set_autopilot_pause_all(data: PauseAllIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    user.autopilot_paused = data.paused
+    db.add(AutopilotLog(
+        user_id=user.id,
+        platform="all",
+        action="pause_all_enabled" if data.paused else "pause_all_disabled",
+        mode="manual" if data.paused else "copilot",
+        status="executed",
+        detail="All automated actions paused by user." if data.paused else "Global pause lifted by user.",
+    ))
+    db.commit()
+    return {"paused_all": bool(user.autopilot_paused)}
+
+
+@router.put("/automation/autopilot/{platform}")
+def update_autopilot_platform(
+    platform: Literal["youtube", "instagram", "facebook", "linkedin"],
+    data: AutopilotPlatformIn,
+    user: User = Depends(require_role("creator")),
+    db: Session = Depends(get_db),
+):
+    meta = AUTOPILOT_PLATFORMS[platform]
+    unsupported = [a for a in data.allowed_actions if a not in meta["supported_actions"]]
+    if unsupported:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported action(s) for {meta['label']}: {', '.join(unsupported)}.",
+        )
+    row = db.scalar(
+        select(AutopilotSetting).where(AutopilotSetting.user_id == user.id, AutopilotSetting.platform == platform)
+    )
+    if not row:
+        row = AutopilotSetting(user_id=user.id, platform=platform)
+        db.add(row)
+    row.mode = data.mode
+    row.allowed_actions = ",".join(dict.fromkeys(data.allowed_actions))
+    row.updated_at = utcnow()
+    db.add(AutopilotLog(
+        user_id=user.id,
+        platform=platform,
+        action="settings_updated",
+        mode=data.mode,
+        status="executed",
+        detail=f"{meta['label']} set to {data.mode} mode (allowed: {row.allowed_actions or 'none'}).",
+    ))
+    db.commit()
+    return {
+        "platform": platform,
+        "mode": row.mode,
+        "allowed_actions": [a for a in row.allowed_actions.split(",") if a],
+    }
+
+
+@router.get("/automation/autopilot/history")
+def list_autopilot_history(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(AutopilotLog).where(AutopilotLog.user_id == user.id).order_by(AutopilotLog.id.desc()).limit(100)
+    ).all()
+    return [
+        {
+            "id": r.id,
+            "platform": r.platform,
+            "action": r.action,
+            "mode": r.mode,
+            "status": r.status,
+            "detail": r.detail,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]

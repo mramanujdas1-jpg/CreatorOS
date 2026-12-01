@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Seller dashboard | CreatorOS</title>
-  <meta name="description" content="Your CreatorOS seller workspace: business profile, products, campaigns and results in one place.">
+  <title>Brand Home | CreatorOS</title>
+  <meta name="description" content="Your business profile summary, AI content ideas (drafts only), products, and campaign status in CreatorOS.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#FBF6EF">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/css/layout.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/workspace.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body class="app" data-page="dashboard" data-role="seller">
@@ -34,35 +35,66 @@
       </header>
       <main id="main" class="app-content">
         <div class="page-head">
-          <h1>Seller dashboard</h1>
-          <p class="page-head__intro">Your business profile, products and campaigns will appear here.</p>
+          <h1 id="seller-heading">Brand Home</h1>
+          <p class="page-head__intro">Business profile summary, AI content ideas tailored to your business (drafts only), products, and campaign status.</p>
         </div>
-        <div class="panel-grid">
-        <section class="panel">
-          <h2>Business profile</h2>
-          <div class="empty">
-            <p class="empty__title">Profile not set up</p>
-            <p class="empty__text">Add your business name, category, location and contact details.</p>
-          </div>
-          <p class="dev-note">Development note: seller profiles are built in Phase 5.</p>
-        </section>
-        <section class="panel">
-          <h2>Products</h2>
-          <div class="empty">
-            <p class="empty__title">No products added</p>
-            <p class="empty__text">Products you add will be listed here with their images and prices.</p>
-          </div>
-          <p class="dev-note">Development note: product management is built in Phase 5.</p>
-        </section>
-        <section class="panel">
-          <h2>Campaigns</h2>
-          <div class="empty">
-            <p class="empty__title">No campaigns yet</p>
-            <p class="empty__text">Create a campaign to find creators and track results.</p>
-          <a class="btn btn-secondary" href="/pages/campaigns.html">Go to campaigns</a>
-          </div>
-          <p class="dev-note">Development note: campaigns are built in Phase 5.</p>
-        </section>
+
+        <div class="home-grid">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Business profile</h2>
+              <a class="btn btn-secondary btn-sm" href="/pages/seller-onboarding.html?edit=1">Edit profile</a>
+            </div>
+            <div id="brand-summary-body">
+              <p class="row__meta">Loading...</p>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>AI Content Ideas (Drafts Only)</h2>
+                <p class="row__meta">Generated from your business type and products via Gemini. Review before using in a campaign.</p>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" id="btn-generate-ideas">Generate AI Ideas</button>
+            </div>
+            <div id="playbook-body" style="margin-bottom: 0.75rem;"></div>
+            <ul class="list" id="ai-ideas-list">
+              <li class="row__meta">Click "Generate AI Ideas" for tailored draft concepts.</li>
+            </ul>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h2>Campaign status</h2>
+              <a class="btn btn-secondary btn-sm" href="/pages/campaigns.html">Manage campaigns</a>
+            </div>
+            <ul class="list" id="campaign-status-list">
+              <li class="row__meta">Loading...</li>
+            </ul>
+          </section>
+
+          <section class="panel">
+            <h2>Products &amp; Services</h2>
+            <form id="product-form" style="margin-bottom: 1rem;">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="prod-name">Product Name</label>
+                  <input class="input" id="prod-name" type="text" maxlength="120" placeholder="e.g. Vitamin C Glow Serum" required>
+                </div>
+                <div class="field">
+                  <label for="prod-price">Price</label>
+                  <input class="input" id="prod-price" type="text" maxlength="40" placeholder="e.g. $29 or ₹799">
+                </div>
+                <div class="field">
+                  <label for="prod-cat">Category</label>
+                  <input class="input" id="prod-cat" type="text" maxlength="60" placeholder="e.g. Skincare">
+                </div>
+              </div>
+              <button class="btn btn-secondary btn-sm" type="submit">Add product</button>
+            </form>
+            <ul class="list" id="product-list"></ul>
+          </section>
         </div>
       </main>
     </div>

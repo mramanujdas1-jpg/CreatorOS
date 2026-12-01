@@ -148,7 +148,52 @@
   width: min(100%, 34rem); background: #181c26; color: #f4f5f7; border: 1px solid #30374b;
   border-radius: var(--radius); padding: 1rem 1.15rem; display: grid; gap: 0.8rem; max-height: 90vh; overflow-y: auto;
 }
-.studio-btn-xs { padding: 0.22rem 0.5rem; font-size: 0.74rem; border-radius: 6px; }
+.studio-btn-xs { padding: 0.22rem 0.5rem; font-size: 0.74rem; border-radius: 6px; min-height: 1.95rem; }
+.studio-content .btn-secondary,
+.studio-modal .btn-secondary {
+  background: #222634;
+  color: #f4f5f7;
+  border-color: #3a4156;
+}
+.studio-content .btn-secondary:hover,
+.studio-modal .btn-secondary:hover {
+  background: #2c3142;
+  color: #ffffff;
+  border-color: #4f5875;
+}
+.studio-notice {
+  background: #2b2318;
+  color: #ffd6bd;
+  border: 1px solid #6b4c28;
+  border-radius: var(--radius);
+  padding: 0.55rem 0.85rem;
+  font-size: 0.85rem;
+}
+
+/* Studio Upload Dropzone & Progress */
+.studio-upload-box {
+  border: 1.5px dashed #394158; border-radius: 8px; padding: 0.65rem 0.7rem;
+  background: #1a1e29; text-align: center; cursor: pointer; display: grid; gap: 0.25rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.studio-upload-box:hover, .studio-upload-box:focus-visible { border-color: var(--accent, #f26a2e); outline: none; }
+.studio-upload-box.is-over { border-color: var(--accent, #f26a2e); background: #232838; }
+.studio-upload-box__title { font-size: 0.78rem; font-weight: 500; color: #f4f5f7; margin: 0; }
+.studio-upload-box__link { color: var(--accent, #f26a2e); text-decoration: underline; }
+.studio-upload-file {
+  margin-top: 0.4rem; padding-top: 0.45rem; border-top: 1px solid #2b3142;
+  text-align: left; display: grid; gap: 0.28rem; cursor: default;
+}
+.studio-upload-file[hidden] { display: none; }
+.studio-upload-file__row { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+.studio-progress {
+  height: 0.38rem; background: #10131b; border-radius: 999px; overflow: hidden; border: 1px solid #2a3040;
+}
+.studio-progress[hidden] { display: none; }
+.studio-progress__bar { height: 100%; width: 0%; background: var(--accent, #f26a2e); transition: width 0.12s linear; }
+.studio-upload-status { font-size: 0.74rem; margin: 0; color: #cbd2df; overflow-wrap: anywhere; }
+.studio-upload-status.is-error { color: #ff8a8a; }
+.studio-upload-status.is-success { color: #7ee2a8; }
 
 @media (max-width: 1120px) {
   .studio-main { grid-template-columns: 1fr; }

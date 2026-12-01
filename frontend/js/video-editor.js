@@ -1,5 +1,7 @@
 // video-editor.js: CapCut-style AI-powered multi-track video editing studio.
 import { api } from "./api.js";
+import { API_BASE_URL } from "./config.js";
+import { getToken } from "./clerk.js";
 import { showToast } from "./shared/toast.js";
 
 const $ = (id) => document.getElementById(id);
@@ -150,6 +152,188 @@ function fmtTime(sec) {
   const m = Math.floor(sec / 60);
   const s = (sec % 60).toFixed(1).padStart(4, "0");
   return `${String(m).padStart(2, "0")}:${s}`;
+}
+
+const UPLOAD_LIMITS = {
+  video: 500 * 1024 * 1024,
+  image: 25 * 1024 * 1024,
+  audio: 50 * 1024 * 1024,
+};
+const UPLOAD_EXTS = {
+  ".mp4": "video",
+  ".mov": "video",
+  ".webm": "video",
+  ".mkv": "video",
+  ".jpg": "image",
+  ".jpeg": "image",
+  ".png": "image",
+  ".webp": "image",
+  ".gif": "image",
+  ".mp3": "audio",
+  ".wav": "audio",
+  ".m4a": "audio",
+  ".aac": "audio",
+  ".ogg": "audio",
+};
+let activeUploadXhr = null;
+
+function fmtBytes(bytes) {
+  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${bytes} B`;
+}
+
+function validateUploadFile(file) {
+  if (!file) return { ok: false, error: "No file selected." };
+  const name = file.name || "";
+  const dot = name.lastIndexOf(".");
+  const ext = dot >= 0 ? name.slice(dot).toLowerCase() : "";
+  const kind = UPLOAD_EXTS[ext];
+  if (!kind) {
+    return { ok: false, error: "Unsupported format. Use MP4, MOV, or WebM videos (or JPG, PNG, WebP, GIF, MP3, WAV, M4A, AAC, OGG)." };
+  }
+  const mime = (file.type || "").toLowerCase();
+  if (mime && mime !== "application/octet-stream" && !mime.startsWith(`${kind}/`)) {
+    return { ok: false, error: `Unsupported file content type (${mime}) for ${ext.toUpperCase()}.` };
+  }
+  if (file.size === 0) {
+    return { ok: false, error: "The selected file is empty (0 bytes). Choose a valid file." };
+  }
+  const limit = UPLOAD_LIMITS[kind];
+  if (file.size > limit) {
+    const mb = Math.round(limit / (1024 * 1024));
+    return { ok: false, error: `File is too large (${fmtBytes(file.size)}). ${kind[0].toUpperCase() + kind.slice(1)}s can be up to ${mb} MB.` };
+  }
+  return { ok: true, kind };
+}
+
+function setUploadUi({ name = "", size = "", progress = null, status = "", tone = "" }) {
+  const card = $("studio-upload-file");
+  const nameEl = $("studio-upload-name");
+  const sizeEl = $("studio-upload-size");
+  const progEl = $("studio-upload-progress");
+  const barEl = $("studio-upload-bar");
+  const statusEl = $("studio-upload-status");
+  if (!card) return;
+  if (!name && !status) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  nameEl.textContent = name;
+  sizeEl.textContent = size;
+  if (progress === null) {
+    progEl.hidden = true;
+    barEl.style.width = "0%";
+  } else {
+    progEl.hidden = false;
+    barEl.style.width = `${Math.max(0, Math.min(100, Math.round(progress)))}%`;
+  }
+  statusEl.textContent = status;
+  statusEl.className = `studio-upload-status${tone ? ` is-${tone}` : ""}`;
+}
+
+function uploadWithProgress(file, onProgress) {
+  return getToken().then((token) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    activeUploadXhr = xhr;
+    xhr.open("POST", `${API_BASE_URL}/api/media`);
+    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress((event.loaded / event.total) * 100);
+      }
+    };
+    xhr.onload = () => {
+      activeUploadXhr = null;
+      let body = null;
+      try { body = JSON.parse(xhr.responseText); } catch { /* non-JSON body */ }
+      if (xhr.status >= 200 && xhr.status < 300 && body && body.id && body.url) {
+        resolve(body);
+      } else {
+        const msg = body && typeof body.detail === "string"
+          ? body.detail
+          : `Upload failed (HTTP ${xhr.status || "error"}).`;
+        reject(new Error(msg));
+      }
+    };
+    xhr.onerror = () => {
+      activeUploadXhr = null;
+      reject(new Error("Cannot reach the server. Check your connection and try again."));
+    };
+    xhr.onabort = () => {
+      activeUploadXhr = null;
+      reject(new Error("Upload cancelled."));
+    };
+    const fd = new FormData();
+    fd.append("file", file);
+    xhr.send(fd);
+  }));
+}
+
+async function handleSelectedFile(file) {
+  if (!file) return;
+  if (activeUploadXhr) {
+    activeUploadXhr.abort();
+    activeUploadXhr = null;
+  }
+  const check = validateUploadFile(file);
+  if (!check.ok) {
+    setUploadUi({
+      name: file.name || "Selected file",
+      size: fmtBytes(file.size || 0),
+      progress: null,
+      status: check.error,
+      tone: "error",
+    });
+    showToast(check.error, "error");
+    return;
+  }
+
+  setUploadUi({
+    name: file.name,
+    size: fmtBytes(file.size),
+    progress: 0,
+    status: "Uploading... 0%",
+    tone: "",
+  });
+
+  try {
+    const uploaded = await uploadWithProgress(file, (pct) => {
+      setUploadUi({
+        name: file.name,
+        size: fmtBytes(file.size),
+        progress: pct,
+        status: `Uploading... ${Math.round(pct)}%`,
+        tone: "",
+      });
+    });
+    state.media.unshift(uploaded);
+    renderMediaList();
+    setUploadUi({
+      name: uploaded.name,
+      size: fmtBytes(uploaded.size_bytes),
+      progress: 100,
+      status: "Uploaded and ready in preview.",
+      tone: "success",
+    });
+    await addMediaToTimeline(uploaded, uploaded.kind === "video" ? "main_video" : null);
+    showToast(`Uploaded ${uploaded.name}`, "success");
+  } catch (err) {
+    if (err.message === "Upload cancelled.") {
+      setUploadUi({});
+      return;
+    }
+    setUploadUi({
+      name: file.name,
+      size: fmtBytes(file.size),
+      progress: null,
+      status: err.message || "Upload failed.",
+      tone: "error",
+    });
+    showToast(err.message || "Upload failed.", "error");
+  }
 }
 
 // ---- Media Browser ----
@@ -835,19 +1019,48 @@ export async function initVideoEditor() {
 
   $("studio-import-input").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    try {
-      const uploaded = await api.upload("/api/media", fd);
-      state.media.unshift(uploaded);
-      renderMediaList();
-      showToast(`Imported ${uploaded.name}`, "success");
-    } catch (err) {
-      showToast(err.message, "error");
-    } finally {
-      e.target.value = "";
+    e.target.value = "";
+    await handleSelectedFile(file);
+  });
+
+  const dropzone = $("studio-dropzone");
+  if (dropzone) {
+    dropzone.addEventListener("click", (e) => {
+      if (e.target.closest("#studio-upload-clear") || e.target.closest("#studio-upload-file")) return;
+      $("studio-import-input").click();
+    });
+    dropzone.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && !e.target.closest("#studio-upload-clear")) {
+        e.preventDefault();
+        $("studio-import-input").click();
+      }
+    });
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add("is-over");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("is-over");
+      });
+    });
+    dropzone.addEventListener("drop", async (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      await handleSelectedFile(file);
+    });
+  }
+
+  $("studio-upload-clear")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (activeUploadXhr) {
+      activeUploadXhr.abort();
+      activeUploadXhr = null;
     }
+    $("studio-import-input").value = "";
+    setUploadUi({});
   });
 
   // Right tabs
@@ -967,6 +1180,73 @@ export async function initVideoEditor() {
     chip.addEventListener("click", () => { $("ai-prompt").value = chip.dataset.chip; });
   });
 
+  async function refreshMusicLibrary(mood) {
+    const sel = $("tpl-audio-select");
+    if (!sel) return;
+    try {
+      const data = await api.get(`/api/video/music-library?mood=${encodeURIComponent(mood === "none" ? "" : mood)}`);
+      sel.replaceChildren(new Option("None", ""));
+      (data.tracks || []).forEach((t) => sel.append(new Option(`${t.name} (${t.license})`, String(t.id))));
+      if ($("tpl-music-note") && data.notice) $("tpl-music-note").textContent = data.notice;
+    } catch { /* ignore if unavailable */ }
+  }
+
+  async function loadManualTrendIdeas() {
+    const list = $("trend-ideas-list");
+    if (!list) return;
+    try {
+      const data = await api.get("/api/analytics/trends");
+      list.replaceChildren();
+      const items = data.items || [];
+      if (!items.length) {
+        list.append(el("li", "studio-media-meta", data.note || "No trend ideas available yet. Apply your own hooks manually."));
+        return;
+      }
+      items.slice(0, 4).forEach((t) => {
+        list.append(el("li", "studio-media-meta", `• ${t.title}`));
+      });
+    } catch {
+      list.replaceChildren(el("li", "studio-media-meta", "Trend ideas unavailable right now."));
+    }
+  }
+
+  if ($("tpl-mood")) {
+    $("tpl-mood").addEventListener("change", (e) => refreshMusicLibrary(e.target.value));
+    refreshMusicLibrary("none");
+    loadManualTrendIdeas();
+  }
+
+  if ($("btn-template-edit")) {
+    $("btn-template-edit").addEventListener("click", async () => {
+      const videoIds = (state.tracks.main_video || []).map((c) => c.media_id).filter(Boolean);
+      if (!videoIds.length) {
+        showToast("Add at least one video clip to Main Video first.", "error");
+        return;
+      }
+      const btn = $("btn-template-edit");
+      btn.disabled = true;
+      btn.textContent = "Queuing...";
+      try {
+        const audioId = $("tpl-audio-select")?.value;
+        await api.post("/api/video/template-edit", {
+          media_ids: videoIds.slice(0, 5),
+          template: $("tpl-template").value,
+          mood: $("tpl-mood").value,
+          audio_media_id: audioId ? Number(audioId) : null,
+          caption_text: $("tpl-caption")?.value.trim() || "",
+          output_name: `${state.title || "template-edit"}.mp4`,
+        });
+        showToast("Template edit queued. Check Recent Studio Exports below.", "success");
+        await loadJobs();
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run Template Edit";
+      }
+    });
+  }
+
   $("btn-ai-plan").addEventListener("click", async () => {
     const prompt = $("ai-prompt").value.trim();
     if (prompt.length < 3) {
@@ -1076,7 +1356,7 @@ export async function initVideoEditor() {
   $("btn-del-project").addEventListener("click", async () => {
     if (!state.projectId) return;
     try {
-      await api.del(`/api/video/projects/${state.projectId}`);
+      await api.delete(`/api/video/projects/${state.projectId}`);
       state.projects = await api.get("/api/video/projects");
       $("btn-new-project").click();
       renderProjectSelect();

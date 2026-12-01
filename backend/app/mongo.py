@@ -11,9 +11,17 @@ from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
 from . import config as app_config
-from .models.automation import ContentDraft, Notification, ReminderPlan
+from .models.automation import (
+    AutomationRule,
+    AutopilotLog,
+    AutopilotSetting,
+    ContentDraft,
+    Notification,
+    ReminderPlan,
+)
+from .models.brand import BrandProduct, BrandProfile, Campaign, Collaboration, CreatorDealProfile
 from .models.media import MediaFile
-from .models.social import OAuthState, SocialConnection
+from .models.social import LinkedInContact, OAuthState, SocialConnection
 from .models.user import User
 from .models.video import VideoJob, VideoProject
 
@@ -21,11 +29,20 @@ logger = logging.getLogger(__name__)
 
 ORDERED_MODELS = (
     User,
+    CreatorDealProfile,
+    BrandProfile,
+    BrandProduct,
+    Campaign,
+    Collaboration,
     SocialConnection,
+    LinkedInContact,
     OAuthState,
     MediaFile,
     ReminderPlan,
     Notification,
+    AutopilotSetting,
+    AutopilotLog,
+    AutomationRule,
     VideoProject,
     VideoJob,
     ContentDraft,

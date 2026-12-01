@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="/css/studio.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
-<body class="app" data-page="video-editor">
+<body class="app" data-page="video-editor" data-role="creator">
   <a class="skip-link" href="#main">Skip to content</a>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Workspace">
@@ -36,7 +36,7 @@
       </header>
 
       <main id="main" class="app-content studio-content">
-        <p class="dev-note" id="ffmpeg-warning" role="status" hidden>FFmpeg is not installed on the server. Timeline editing works, but rendering/exporting is disabled until FFmpeg is available.</p>
+        <p class="studio-notice" id="ffmpeg-warning" role="status" hidden>Video rendering is currently unavailable because FFmpeg is not installed on the server. You can still arrange clips on the timeline.</p>
 
         <!-- A. Top Toolbar -->
         <header class="studio-topbar">
@@ -71,6 +71,21 @@
               </label>
             </div>
             <div class="studio-pane__body">
+              <div class="studio-upload-box" id="studio-dropzone" tabindex="0" role="button" aria-label="Upload video or media by clicking or dropping a file">
+                <p class="studio-upload-box__title">Drop video here or <span class="studio-upload-box__link">browse</span></p>
+                <p class="studio-media-meta">MP4, MOV, WebM up to 500 MB</p>
+                <div class="studio-upload-file" id="studio-upload-file" hidden>
+                  <div class="studio-upload-file__row">
+                    <span class="studio-media-name" id="studio-upload-name"></span>
+                    <button class="btn btn-secondary studio-btn-xs" type="button" id="studio-upload-clear">Remove</button>
+                  </div>
+                  <p class="studio-media-meta" id="studio-upload-size"></p>
+                  <div class="studio-progress" id="studio-upload-progress" hidden>
+                    <div class="studio-progress__bar" id="studio-upload-bar"></div>
+                  </div>
+                  <p class="studio-upload-status" id="studio-upload-status" role="status"></p>
+                </div>
+              </div>
               <div class="studio-tabs" id="media-tabs" role="tablist">
                 <button class="studio-tab is-active" type="button" data-kind="all">All</button>
                 <button class="studio-tab" type="button" data-kind="video">Videos</button>
@@ -136,6 +151,37 @@
               <p class="studio-media-meta">Select any clip on the timeline to edit its properties.</p>
             </div>
             <div class="studio-pane__body" id="right-ai-pane" hidden>
+              <div class="studio-field" style="padding: 0.6rem; border: 1px solid #2c3142; border-radius: 8px; margin-bottom: 0.75rem;">
+                <label for="tpl-template">Template Auto-Edit (FFmpeg)</label>
+                <select id="tpl-template" class="select" style="width: 100%; margin-bottom: 0.4rem;">
+                  <option value="vertical_30s">9:16 Vertical (30s Reel / Short)</option>
+                  <option value="square_15s">1:1 Square (15s Post)</option>
+                  <option value="landscape_clean">16:9 Landscape (60s YouTube)</option>
+                </select>
+                <label for="tpl-mood">Music Mood (Filter Uploaded Audio)</label>
+                <select id="tpl-mood" class="select" style="width: 100%; margin-bottom: 0.4rem;">
+                  <option value="none">No background music</option>
+                  <option value="upbeat">Upbeat Pop / Travel</option>
+                  <option value="chill">Chill Lo-Fi / Vlog</option>
+                  <option value="energetic">Energetic / Fast Cut</option>
+                  <option value="cinematic">Cinematic / Storytelling</option>
+                  <option value="corporate">Clean Explainer / B2B</option>
+                </select>
+                <label for="tpl-audio-select">Audio Track (Creator-uploaded — license not verified)</label>
+                <select id="tpl-audio-select" class="select" style="width: 100%; margin-bottom: 0.4rem;">
+                  <option value="">None</option>
+                </select>
+                <label for="tpl-caption">Caption / Hook Overlay (optional)</label>
+                <input id="tpl-caption" type="text" maxlength="160" placeholder="Optional on-screen caption..." style="margin-bottom: 0.5rem;">
+                <button class="btn btn-primary studio-btn-xs" type="button" id="btn-template-edit" style="width: 100%;">Run Template Edit</button>
+                <p class="studio-media-meta" id="tpl-music-note" style="margin-top: 0.35rem;">Only your uploaded audio tracks from Media Library are listed here (license not verified by CreatorOS). Instagram &amp; TikTok trending audio has no official API.</p>
+              </div>
+              <div class="studio-field" style="padding: 0.6rem; border: 1px solid #2c3142; border-radius: 8px; margin-bottom: 0.75rem;">
+                <label>Trend Ideas (Apply by Hand)</label>
+                <ul class="list" id="trend-ideas-list" style="margin-top: 0.25rem;">
+                  <li class="studio-media-meta">Loading trend ideas...</li>
+                </ul>
+              </div>
               <div class="studio-field">
                 <label for="ai-prompt">Describe the video you want</label>
                 <textarea id="ai-prompt" rows="3" placeholder="e.g. Create a 30-second Instagram Reel using my uploaded media with subtitles and background music."></textarea>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Campaigns | CreatorOS</title>
-  <meta name="description" content="Create marketing campaigns, set budgets and track creator collaborations in CreatorOS.">
+  <meta name="description" content="Create marketing campaigns, set follower and view targets, and find creators in CreatorOS.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#FBF6EF">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/css/layout.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/workspace.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body class="app" data-page="campaigns" data-role="seller">
@@ -34,17 +35,69 @@
       </header>
       <main id="main" class="app-content">
         <div class="page-head">
-          <h1>Campaigns</h1>
-          <p class="page-head__intro">Create campaigns with objectives, budgets and creator categories, then track progress.</p>
+          <h1>Brand Campaigns</h1>
+          <p class="page-head__intro">Define your campaign goals, budget, and creator requirements (e.g. 1M+ followers, 100K+ views, video editor).</p>
         </div>
-        <section class="panel">
-          <h2>Your campaigns</h2>
-          <div class="empty">
-            <p class="empty__title">No campaigns yet</p>
-            <p class="empty__text">Campaigns you create will be listed here with their status.</p>
-          </div>
-          <p class="dev-note">Development note: campaign management is built in Phase 5.</p>
-        </section>
+        <div class="panel-stack">
+          <section class="panel">
+            <h2>Create a new campaign</h2>
+            <form id="campaign-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label for="camp-title">Campaign Title</label>
+                  <input class="input" id="camp-title" type="text" maxlength="150" placeholder="e.g. Summer Launch Reels Push" required>
+                </div>
+                <div class="field">
+                  <label for="camp-objective">Objective</label>
+                  <input class="input" id="camp-objective" type="text" maxlength="200" value="Product Launch & Sales">
+                </div>
+                <div class="field">
+                  <label for="camp-budget">Budget</label>
+                  <input class="input" id="camp-budget" type="text" maxlength="60" placeholder="e.g. $5,000">
+                </div>
+                <div class="field">
+                  <label for="camp-platform">Preferred Platform</label>
+                  <select class="input" id="camp-platform">
+                    <option value="instagram">Instagram</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="linkedin">LinkedIn</option>
+                    <option value="facebook">Facebook</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="camp-followers">Minimum Creator Followers</label>
+                  <select class="input" id="camp-followers">
+                    <option value="100000">100K+ followers</option>
+                    <option value="500000">500K+ followers</option>
+                    <option value="1000000" selected>1M+ followers</option>
+                    <option value="2000000">2M+ followers</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="camp-views">Minimum Avg Views</label>
+                  <select class="input" id="camp-views">
+                    <option value="50000">50K+ views</option>
+                    <option value="100000" selected>100K+ views</option>
+                    <option value="250000">250K+ views</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label class="choice"><input type="checkbox" id="camp-editor" checked> <span>Require Video Editor capability</span></label>
+              </div>
+              <div class="field">
+                <label for="camp-deliverables">Deliverables</label>
+                <input class="input" id="camp-deliverables" type="text" maxlength="400" placeholder="e.g. 2 Reels + 3 Stories with product link">
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit">Create campaign</button>
+            </form>
+          </section>
+
+          <section class="panel">
+            <h2>Your campaigns</h2>
+            <ul class="list" id="campaign-list"></ul>
+          </section>
+        </div>
       </main>
     </div>
   </div>

@@ -1,6 +1,7 @@
 // main.js: loaded on every page. It starts the shared features and the page-specific script.
 
 import { CONTACT } from "./config.js";
+import { api } from "./api.js";
 import { initMobileMenus } from "./shared/mobile-menu.js";
 import { renderSidebar } from "./navigation.js";
 import { requireSession } from "./session.js";
@@ -59,7 +60,16 @@ await initClerkPages();
 
 // App pages (the workspace) stay hidden until the server confirms who is signed in.
 if (document.body.classList.contains("app")) {
-  const user = await requireSession();
+  let user = await requireSession();
+  if (user && user.role === "seller" && document.body.dataset.page !== "seller-onboarding") {
+    try {
+      const brandProfile = await api.get("/api/brand/profile");
+      if (!brandProfile.onboarding_completed) {
+        window.location.replace("/pages/seller-onboarding.html");
+        user = null;
+      }
+    } catch { /* let page-level error handling deal with transient API errors */ }
+  }
   if (user) renderSidebar(user);
   document.body.classList.toggle("is-ready", Boolean(user));
   if (user && document.body.dataset.page === "automation") {
@@ -76,6 +86,21 @@ if (document.body.classList.contains("app")) {
   }
   if (user && document.body.dataset.page === "analytics") {
     (await import("./analytics.js")).initAnalytics();
+  }
+  if (user && document.body.dataset.page === "dashboard" && user.role === "seller") {
+    (await import("./seller-dashboard.js")).initSellerDashboard();
+  }
+  if (user && document.body.dataset.page === "seller-onboarding") {
+    (await import("./seller-onboarding.js")).initSellerOnboarding();
+  }
+  if (user && document.body.dataset.page === "campaigns") {
+    (await import("./campaigns.js")).initCampaigns();
+  }
+  if (user && document.body.dataset.page === "collaborations") {
+    (await import("./collaborations.js")).initCollaborations(user);
+  }
+  if (user) {
+    (await import("./ai-assistant.js")).initAIAssistant(user);
   }
 }
 

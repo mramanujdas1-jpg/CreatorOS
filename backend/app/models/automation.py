@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -58,3 +58,46 @@ class ContentDraft(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class AutomationRule(Base):
+    """Creator social automation rule: comment auto-reply, story reply, auto-upload/reel, auto-content."""
+    __tablename__ = "automation_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20), default="instagram")  # instagram, youtube, facebook
+    rule_type: Mapped[str] = mapped_column(String(30))  # comment_reply, story_reply, dm_auto, auto_upload, auto_reel, auto_content
+    name: Mapped[str] = mapped_column(String(120))
+    trigger_keywords: Mapped[str] = mapped_column(String(300), default="")
+    reply_template: Mapped[str] = mapped_column(String(600), default="")
+    ai_smart_reply: Mapped[bool] = mapped_column(Boolean, default=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AutopilotSetting(Base):
+    """Per-platform Autopilot mode (manual, copilot, controlled) and user-allowed actions."""
+    __tablename__ = "autopilot_settings"
+    __table_args__ = (UniqueConstraint("user_id", "platform", name="one_autopilot_per_platform"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20))
+    mode: Mapped[str] = mapped_column(String(20), default="copilot")  # manual, copilot, controlled
+    allowed_actions: Mapped[str] = mapped_column(String(300), default="upload_reminder,prepare_draft")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AutopilotLog(Base):
+    """History log of every automated, suggested, or skipped Autopilot action."""
+    __tablename__ = "autopilot_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(20))
+    action: Mapped[str] = mapped_column(String(60))
+    mode: Mapped[str] = mapped_column(String(20), default="copilot")
+    status: Mapped[str] = mapped_column(String(20), default="executed")  # executed, suggested, skipped, failed
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

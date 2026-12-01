@@ -14,7 +14,7 @@ from .automation.scheduler import start_scheduler
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .mongo import attach_mongo_sync, hydrate_from_mongo, mongo_diagnostics
-from .routers import account, ai, analytics, automation, connections, media, video
+from .routers import account, ai, analytics, automation, brand, connections, media, video
 
 
 def _ensure_column(table: str, column: str, ddl_type: str) -> None:
@@ -42,6 +42,11 @@ def _ensure_schema_columns() -> None:
     _ensure_column("content_drafts", "scheduled_for", "DATETIME")
     _ensure_column("content_drafts", "published_at", "DATETIME")
     _ensure_column("users", "trend_region", "VARCHAR(8)")
+    _ensure_column("users", "autopilot_paused", "BOOLEAN NOT NULL DEFAULT 0")
+    _ensure_column("collaborations", "creator_user_id", "INTEGER REFERENCES users(id)")
+    _ensure_column("brand_profiles", "goals", "VARCHAR(300) NOT NULL DEFAULT ''")
+    _ensure_column("brand_profiles", "budget", "VARCHAR(60) NOT NULL DEFAULT ''")
+    _ensure_column("brand_profiles", "onboarding_completed", "BOOLEAN NOT NULL DEFAULT 0")
 
 
 def _recover_stuck_video_jobs() -> None:
@@ -74,10 +79,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CreatorOS API", lifespan=lifespan)
 
 # Only our own frontend may call the API from a browser. The session token travels in the Authorization header.
+_configured_origins = [o.strip().rstrip("/") for o in settings.frontend_origin.split(",") if o.strip()]
+if "http://localhost:5500" in _configured_origins and "http://127.0.0.1:5500" not in _configured_origins:
+    _configured_origins.append("http://127.0.0.1:5500")
 _allowed_origins = list(
     dict.fromkeys(
         [
-            *[o.strip().rstrip("/") for o in settings.frontend_origin.split(",") if o.strip()],
+            *_configured_origins,
             "https://creatoros-frontend-theta.vercel.app",
         ]
     )
@@ -85,8 +93,10 @@ _allowed_origins = list(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
+    allow_origin_regex=r"https://creatoros-frontend.*\.vercel\.app",
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "Range"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
 )
 
 app.include_router(account.router)
@@ -96,6 +106,7 @@ app.include_router(media.router)
 app.include_router(ai.router)
 app.include_router(analytics.router)
 app.include_router(video.router)
+app.include_router(brand.router)
 
 
 @app.get("/api/health")

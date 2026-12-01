@@ -15,7 +15,7 @@ from ..database import SessionLocal, get_db
 from ..models.media import MediaFile
 from ..models.user import User, utcnow
 from ..models.video import VideoJob, VideoProject
-from ..security.permissions import current_user
+from ..security.permissions import require_role
 from ..services.gemini_service import AIError, gemini
 from ..services.video_service import (
     MAX_DURATION_SEC,
@@ -85,7 +85,7 @@ def _job_out(db: Session, job: VideoJob) -> VideoJobOut:
 
 
 @router.get("/status")
-def video_status(_user: User = Depends(current_user)):
+def video_status(_user: User = Depends(require_role("creator"))):
     ffmpeg_ok = bool(find_ffmpeg())
     ai_ok = bool(settings.gemini_api_key)
     return {
@@ -98,13 +98,13 @@ def video_status(_user: User = Depends(current_user)):
 
 
 @router.get("/jobs", response_model=list[VideoJobOut])
-def list_jobs(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_jobs(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     jobs = db.scalars(select(VideoJob).where(VideoJob.user_id == user.id).order_by(VideoJob.id.desc()).limit(25)).all()
     return [_job_out(db, j) for j in jobs]
 
 
 @router.get("/jobs/{job_id}", response_model=VideoJobOut)
-def get_job(job_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_job(job_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     job = db.scalar(select(VideoJob).where(VideoJob.id == job_id, VideoJob.user_id == user.id))
     if not job:
         raise HTTPException(status_code=404, detail="Not found.")
@@ -115,7 +115,7 @@ def get_job(job_id: int, user: User = Depends(current_user), db: Session = Depen
 def create_job(
     data: VideoJobIn,
     background: BackgroundTasks,
-    user: User = Depends(current_user),
+    user: User = Depends(require_role("creator")),
     db: Session = Depends(get_db),
 ):
     if not find_ffmpeg():
@@ -236,13 +236,13 @@ def _own_project(db: Session, user: User, project_id: int) -> VideoProject:
 
 
 @router.get("/projects", response_model=list[ProjectOut])
-def list_projects(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_projects(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     rows = db.scalars(select(VideoProject).where(VideoProject.user_id == user.id).order_by(VideoProject.updated_at.desc()).limit(50)).all()
     return [_project_out(r) for r in rows]
 
 
 @router.post("/projects", response_model=ProjectOut, status_code=201)
-def create_project(data: ProjectIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_project(data: ProjectIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     proj = VideoProject(
         user_id=user.id,
         title=data.title.strip() or "Untitled Project",
@@ -258,12 +258,12 @@ def create_project(data: ProjectIn, user: User = Depends(current_user), db: Sess
 
 
 @router.get("/projects/{project_id}", response_model=ProjectOut)
-def get_project(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get_project(project_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     return _project_out(_own_project(db, user, project_id))
 
 
 @router.patch("/projects/{project_id}", response_model=ProjectOut)
-def update_project(project_id: int, data: ProjectPatch, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def update_project(project_id: int, data: ProjectPatch, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     proj = _own_project(db, user, project_id)
     if data.title is not None:
         proj.title = data.title.strip() or proj.title
@@ -283,7 +283,7 @@ def update_project(project_id: int, data: ProjectPatch, user: User = Depends(cur
 
 
 @router.post("/projects/{project_id}/duplicate", response_model=ProjectOut, status_code=201)
-def duplicate_project(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def duplicate_project(project_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     src = _own_project(db, user, project_id)
     copy = VideoProject(
         user_id=user.id,
@@ -300,7 +300,7 @@ def duplicate_project(project_id: int, user: User = Depends(current_user), db: S
 
 
 @router.delete("/projects/{project_id}", status_code=204)
-def delete_project(project_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def delete_project(project_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     proj = _own_project(db, user, project_id)
     db.delete(proj)
     db.commit()
@@ -315,7 +315,7 @@ class AIPlanIn(BaseModel):
 
 
 @router.post("/ai-plan")
-def generate_ai_edit_plan(data: AIPlanIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def generate_ai_edit_plan(data: AIPlanIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     query = select(MediaFile).where(MediaFile.user_id == user.id)
     if data.media_ids:
         query = query.where(MediaFile.id.in_(data.media_ids))
@@ -349,13 +349,151 @@ def generate_ai_edit_plan(data: AIPlanIn, user: User = Depends(current_user), db
     return {**plan, "model": settings.gemini_model, "editable": True}
 
 
+ROYALTY_FREE_MOODS = [
+    {"id": "upbeat", "label": "Upbeat Pop / Travel", "license": "Creator-uploaded audio — license not verified", "bpm": "115–128 BPM"},
+    {"id": "chill", "label": "Chill Lo-Fi / Vlog", "license": "Creator-uploaded audio — license not verified", "bpm": "75–92 BPM"},
+    {"id": "energetic", "label": "Energetic / Fast Cut", "license": "Creator-uploaded audio — license not verified", "bpm": "130–145 BPM"},
+    {"id": "cinematic", "label": "Cinematic / Storytelling", "license": "Creator-uploaded audio — license not verified", "bpm": "80–100 BPM"},
+    {"id": "corporate", "label": "Clean Explainer / B2B", "license": "Creator-uploaded audio — license not verified", "bpm": "95–110 BPM"},
+]
+
+
+@router.get("/music-library")
+def music_library(
+    mood: str = "",
+    user: User = Depends(require_role("creator")),
+    db: Session = Depends(get_db),
+):
+    """Return mood categories and the creator's uploaded audio tracks matching that mood."""
+    audio_rows = db.scalars(
+        select(MediaFile).where(MediaFile.user_id == user.id, MediaFile.kind == "audio").order_by(MediaFile.id.desc()).limit(50)
+    ).all()
+    mood_q = mood.strip().lower()
+    tracks = []
+    for item in audio_rows:
+        haystack = f"{item.original_name} {item.tags} {item.suggested_tags}".lower()
+        if mood_q and mood_q not in haystack:
+            continue
+        out = media_router._out(item)
+        tracks.append({
+            "id": out.id,
+            "name": out.name,
+            "tags": out.tags,
+            "url": out.url,
+            "license": "Creator-uploaded audio — license not verified",
+        })
+    return {
+        "moods": ROYALTY_FREE_MOODS,
+        "tracks": tracks,
+        "notice": "Only your uploaded audio tracks from Media Library are listed here (license not verified by CreatorOS). Instagram and TikTok trending audio has no official API.",
+    }
+
+
+class TemplateEditIn(BaseModel):
+    media_ids: list[int] = Field(min_length=1, max_length=5)
+    template: Literal["vertical_30s", "square_15s", "landscape_clean"] = "vertical_30s"
+    mood: Literal["none", "upbeat", "chill", "energetic", "cinematic", "corporate"] = "none"
+    audio_media_id: int | None = None
+    caption_text: str = Field(default="", max_length=160)
+    output_name: str = Field(default="template-edit.mp4", min_length=1, max_length=120)
+
+
+@router.post("/template-edit", response_model=VideoJobOut, status_code=202)
+def create_template_edit(
+    data: TemplateEditIn,
+    background: BackgroundTasks,
+    user: User = Depends(require_role("creator")),
+    db: Session = Depends(get_db),
+):
+    """Run a template-based FFmpeg edit with optional caption overlay and royalty-free mood audio."""
+    if not find_ffmpeg():
+        raise HTTPException(status_code=503, detail="FFmpeg is not installed on the server yet.")
+
+    user_active = db.scalar(
+        select(func.count()).select_from(VideoJob).where(
+            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing"])
+        )
+    )
+    if user_active >= 1:
+        raise HTTPException(status_code=409, detail="You already have a video export running. Wait for it to finish.")
+
+    rows = db.scalars(select(MediaFile).where(MediaFile.id.in_(data.media_ids), MediaFile.user_id == user.id)).all()
+    by_id = {r.id: r for r in rows}
+    if len(by_id) != len(set(data.media_ids)):
+        raise HTTPException(status_code=404, detail="One or more selected media files were not found.")
+    if any(by_id[mid].kind != "video" for mid in data.media_ids):
+        raise HTTPException(status_code=400, detail="Only video files can be used in template edits.")
+
+    if data.audio_media_id is not None:
+        audio_item = db.scalar(
+            select(MediaFile).where(MediaFile.id == data.audio_media_id, MediaFile.user_id == user.id)
+        )
+        if not audio_item or audio_item.kind != "audio":
+            raise HTTPException(status_code=400, detail="Selected music track must be an audio file in your Media Library.")
+
+    aspect_map = {"vertical_30s": "9:16", "square_15s": "1:1", "landscape_clean": "16:9"}
+    aspect = aspect_map[data.template]
+    clean_name = VideoJobIn.clean_output_name(data.output_name)
+
+    job = VideoJob(
+        user_id=user.id,
+        source_media_ids=",".join(str(mid) for mid in data.media_ids),
+        output_name=clean_name,
+        template=data.template,
+        aspect_ratio=aspect,
+        status="queued",
+    )
+    db.add(job)
+    db.commit()
+
+    bg_factory = SessionLocal if db.get_bind() is SessionLocal.kw.get("bind") else None
+    if bg_factory is None:
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+
+    cap_sec = {"vertical_30s": 30.0, "square_15s": 15.0, "landscape_clean": 60.0}[data.template]
+    clean_caption = data.caption_text.strip()
+
+    if data.audio_media_id is not None or clean_caption:
+        dims = {"9:16": (1080, 1920), "1:1": (1080, 1080), "16:9": (1920, 1080)}[aspect]
+        per_clip = max(3.0, round(cap_sec / len(data.media_ids), 2))
+        render_payload = {
+            "aspect_ratio": aspect,
+            "width": dims[0],
+            "height": dims[1],
+            "fps": 30,
+            "quality": "balanced",
+            "output_format": "mp4",
+            "output_name": clean_name,
+            "main_clips": [
+                {"media_id": mid, "start_sec": 0, "end_sec": per_clip, "trim_start": 0, "trim_end": per_clip}
+                for mid in data.media_ids
+            ],
+            "overlay_clips": [],
+            "audio_clips": (
+                [{"media_id": data.audio_media_id, "start_sec": 0, "end_sec": cap_sec, "volume": 0.4}]
+                if data.audio_media_id is not None else []
+            ),
+            "text_overlays": (
+                [{"text": clean_caption, "start_sec": 0, "end_sec": min(5.0, cap_sec), "position": "bottom"}]
+                if clean_caption else []
+            ),
+            "subtitles": [],
+        }
+        background.add_task(render_studio_project, job.id, media_router.MEDIA_DIR, render_payload, db_factory=bg_factory)
+    else:
+        background.add_task(run_video_job, job.id, media_router.MEDIA_DIR, db_factory=bg_factory)
+
+    return _job_out(db, job)
+
+
 class SubtitleGenIn(BaseModel):
     media_id: int
     language: str = Field(default="English", max_length=40)
 
 
 @router.post("/subtitles/generate")
-def generate_subtitles(data: SubtitleGenIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def generate_subtitles(data: SubtitleGenIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     ffmpeg_bin = find_ffmpeg()
     if not ffmpeg_bin:
         raise HTTPException(status_code=503, detail="FFmpeg is required to extract audio for subtitle generation.")
@@ -408,7 +546,7 @@ class StudioRenderIn(BaseModel):
 def render_studio(
     data: StudioRenderIn,
     background: BackgroundTasks,
-    user: User = Depends(current_user),
+    user: User = Depends(require_role("creator")),
     db: Session = Depends(get_db),
 ):
     if not find_ffmpeg():

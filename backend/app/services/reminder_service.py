@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..database import SessionLocal
-from ..models.automation import ContentDraft, Notification, ReminderPlan
+from ..models.automation import AutopilotLog, AutopilotSetting, ContentDraft, Notification, ReminderPlan
 from ..models.media import MediaFile
 from ..models.user import User, utcnow
 from ..models.video import VideoJob
@@ -141,6 +141,62 @@ def prepare_draft_job(
         db.close()
 
 
+def _autopilot_state(db: Session, user: User | None, platform: str) -> tuple[bool, str, set[str]]:
+    if not user:
+        return True, "manual", set()
+    if user.autopilot_paused:
+        return True, "manual", set()
+    setting = db.scalar(
+        select(AutopilotSetting).where(AutopilotSetting.user_id == user.id, AutopilotSetting.platform == platform)
+    )
+    if not setting:
+        return False, "copilot", {"upload_reminder", "prepare_draft", "publish_scheduled_approved"}
+    allowed = {a for a in (setting.allowed_actions or "").split(",") if a}
+    return False, setting.mode, allowed
+
+
+def _log_skipped_once(
+    db: Session,
+    *,
+    user_id: int,
+    platform: str,
+    action: str,
+    mode: str,
+    detail: str,
+) -> None:
+    """Record a skipped/held AutopilotLog once per pause/setting state so 30s ticks do not flood history."""
+    last_change = db.scalar(
+        select(AutopilotLog.id)
+        .where(
+            AutopilotLog.user_id == user_id,
+            AutopilotLog.action.in_(["pause_all_enabled", "pause_all_disabled", "settings_updated"]),
+        )
+        .order_by(AutopilotLog.id.desc())
+        .limit(1)
+    ) or 0
+    existing = db.scalar(
+        select(AutopilotLog.id)
+        .where(
+            AutopilotLog.user_id == user_id,
+            AutopilotLog.platform == platform,
+            AutopilotLog.action == action,
+            AutopilotLog.status == "skipped",
+            AutopilotLog.detail == detail,
+            AutopilotLog.id > last_change,
+        )
+        .limit(1)
+    )
+    if existing is None:
+        db.add(AutopilotLog(
+            user_id=user_id,
+            platform=platform,
+            action=action,
+            mode=mode,
+            status="skipped",
+            detail=detail,
+        ))
+
+
 def run_due_reminders(
     db: Session,
     now_utc: datetime,
@@ -161,10 +217,46 @@ def run_due_reminders(
         if plan.last_fired_on == today:
             continue
 
+        owner = db.get(User, plan.user_id)
+        paused_all, mode, allowed = _autopilot_state(db, owner, plan.platform)
+
+        if paused_all:
+            _log_skipped_once(
+                db,
+                user_id=plan.user_id,
+                platform=plan.platform,
+                action="reminder_skipped",
+                mode="manual",
+                detail=f"Plan '{plan.title}' skipped because Pause-All is active.",
+            )
+            continue
+
+        if mode == "manual":
+            plan.last_fired_on = today
+            db.add(AutopilotLog(
+                user_id=plan.user_id,
+                platform=plan.platform,
+                action="manual_mode",
+                mode="manual",
+                status="skipped",
+                detail=f"Plan '{plan.title}' skipped because {plan.platform} is in Manual mode.",
+            ))
+            continue
+
         plan.last_fired_on = today
         fired += 1
 
         if not plan.auto_prepare:
+            if mode == "controlled" and "upload_reminder" not in allowed:
+                db.add(AutopilotLog(
+                    user_id=plan.user_id,
+                    platform=plan.platform,
+                    action="upload_reminder",
+                    mode=mode,
+                    status="skipped",
+                    detail=f"Upload reminder for '{plan.title}' skipped (not enabled in Controlled actions).",
+                ))
+                continue
             db.add(
                 Notification(
                     user_id=plan.user_id,
@@ -173,6 +265,25 @@ def run_due_reminders(
                     body=f"Your plan: {plan.title}. Scheduled for {plan.time_of_day}.",
                 )
             )
+            db.add(AutopilotLog(
+                user_id=plan.user_id,
+                platform=plan.platform,
+                action="upload_reminder",
+                mode=mode,
+                status="suggested",
+                detail=f"Sent upload reminder for '{plan.title}'.",
+            ))
+            continue
+
+        if mode == "controlled" and "prepare_draft" not in allowed:
+            db.add(AutopilotLog(
+                user_id=plan.user_id,
+                platform=plan.platform,
+                action="prepare_draft",
+                mode=mode,
+                status="skipped",
+                detail=f"Auto-prepare for '{plan.title}' skipped (not enabled in Controlled actions).",
+            ))
             continue
 
         since = now_utc - timedelta(hours=24)
@@ -206,6 +317,14 @@ def run_due_reminders(
             )
             continue
 
+        db.add(AutopilotLog(
+            user_id=plan.user_id,
+            platform=plan.platform,
+            action="prepare_draft",
+            mode=mode,
+            status="suggested",
+            detail=f"Prepared draft for '{plan.title}' (awaiting your approval).",
+        ))
         db.commit()
         if async_prepare:
             threading.Thread(
@@ -231,11 +350,36 @@ def run_due_reminders(
         owner = db.get(User, draft.user_id)
         if not owner:
             continue
+        paused_all, mode, allowed = _autopilot_state(db, owner, draft.platform)
+        if paused_all or mode == "manual" or (mode == "controlled" and "publish_scheduled_approved" not in allowed):
+            _log_skipped_once(
+                db,
+                user_id=owner.id,
+                platform=draft.platform,
+                action="publish_scheduled_post",
+                mode=mode,
+                detail=f"Scheduled post '{draft.title}' (#{draft.id}) held ({'paused' if paused_all else mode + ' mode'}).",
+            )
+            continue
         try:
             publish_linkedin_draft(db, draft, owner, media_router.MEDIA_DIR)
-        except PlatformError:
-            # Error and Notification are already persisted by publish_linkedin_draft.
-            pass
+            db.add(AutopilotLog(
+                user_id=owner.id,
+                platform=draft.platform,
+                action="publish_scheduled_post",
+                mode=mode,
+                status="executed",
+                detail=f"Published approved scheduled post '{draft.title}'.",
+            ))
+        except PlatformError as exc:
+            db.add(AutopilotLog(
+                user_id=owner.id,
+                platform=draft.platform,
+                action="publish_scheduled_post",
+                mode=mode,
+                status="failed",
+                detail=f"Failed to publish '{draft.title}': {str(exc)[:200]}",
+            ))
 
     db.commit()
     return fired

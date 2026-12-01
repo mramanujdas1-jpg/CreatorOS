@@ -35,3 +35,17 @@ class OAuthState(Base):
     platform: Mapped[str] = mapped_column(String(20))
     code_verifier: Mapped[str] = mapped_column(String(128))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class LinkedInContact(Base):
+    """Manual brand/contact tracker maintained by the creator (CreatorOS never reads LinkedIn connections/messages)."""
+    __tablename__ = "linkedin_contacts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="contact")  # "contact" or "brand"
+    name: Mapped[str] = mapped_column(String(120))
+    organization: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(40), default="To Connect")
+    notes: Mapped[str] = mapped_column(String(400), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

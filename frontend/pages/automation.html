@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="/css/dashboard.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
-<body class="app" data-page="automation">
+<body class="app" data-page="automation" data-role="creator">
   <a class="skip-link" href="#main">Skip to content</a>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="Workspace">
@@ -34,10 +34,27 @@
       </header>
       <main id="main" class="app-content">
         <div class="page-head">
-          <h1>Automation</h1>
-          <p class="page-head__intro">CreatorOS reminds you when it is time to upload and asks for your approval before anything is published.</p>
+          <h1>Autopilot &amp; Automation</h1>
+          <p class="page-head__intro">Control per-platform Autopilot modes (Manual, Copilot, Controlled), pause everything with one switch, and review every action.</p>
         </div>
         <div class="panel-stack">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Autopilot Settings</h2>
+              <p class="row__meta" id="autopilot-safety-note">Personal or sensitive conversations always stay manual.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" type="button" id="autopilot-pause-btn">Pause all automation</button>
+          </div>
+          <p class="row__meta" id="autopilot-pause-status" role="status"></p>
+          <div id="autopilot-platforms" class="panel-stack" style="margin-top: 0.75rem;">
+            <p class="row__meta">Loading platform settings...</p>
+          </div>
+        </section>
+        <section class="panel"><h2>Autopilot History</h2>
+          <p class="row__meta">Log of every automated, suggested, or skipped action.</p>
+          <ul class="list" id="autopilot-history-list"></ul>
+        </section>
         <section class="panel"><h2>Notifications</h2>
           <div class="toolbar"><button class="btn btn-secondary btn-sm" type="button" id="notif-read-all">Mark all as read</button><button class="btn btn-secondary btn-sm" type="button" id="notif-enable">Turn on desktop alerts</button></div>
           <p class="row__meta">Desktop alerts work while this page is open in a browser tab.</p>
@@ -62,8 +79,7 @@
             <div class="field"><label for="draft-article-url">Article / Link URL (optional, LinkedIn)</label><input class="input" id="draft-article-url" type="url" maxlength="500" placeholder="https://..."></div></div>
             <div class="field"><label for="draft-caption">Caption</label><textarea class="input" id="draft-caption" maxlength="2000"></textarea></div>
             <button class="btn btn-primary btn-sm" type="submit">Add to review queue</button></form>
-          <ul class="list" id="draft-list"></ul>
-          <p class="dev-note">Development note: items are added by hand for now. Once video editing is built, finished videos will arrive here automatically. Approved items wait here because publishing needs a connected account.</p></section>
+          <ul class="list" id="draft-list"></ul></section>
         </div>
       </main>
     </div>

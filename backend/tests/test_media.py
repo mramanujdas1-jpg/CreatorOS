@@ -5,6 +5,8 @@ from conftest import auth
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
 MP4_BYTES = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 24
+MOV_BYTES = b"\x00\x00\x00\x14ftypqt  " + b"\x00" * 24
+WEBM_BYTES = b"\x1a\x45\xdf\xa3" + b"\x00" * 24
 
 
 def _onboard(client, mint, sub="user_1", role="creator"):
@@ -108,3 +110,51 @@ def test_delete_removes_db_row_and_disk_file(client, mint, tmp_path, monkeypatch
 
     token_path = uploaded["url"].split("/api/media/file/", 1)[1]
     assert client.get(f"/api/media/file/{token_path}").status_code == 404
+
+
+def test_video_formats_empty_file_and_deployed_origin(client, mint, tmp_path, monkeypatch):
+    monkeypatch.setattr(media_router, "MEDIA_DIR", tmp_path)
+    headers = _onboard(client, mint, "video_user")
+
+    # Valid MOV upload
+    r_mov = client.post("/api/media", files={"file": ("clip.mov", MOV_BYTES, "video/quicktime")}, headers=headers)
+    assert r_mov.status_code == 201
+    mov = r_mov.json()
+    assert mov["kind"] == "video"
+    assert mov["mime"] == "video/quicktime"
+    assert mov["size_bytes"] == len(MOV_BYTES)
+
+    # Valid WebM upload
+    r_webm = client.post("/api/media", files={"file": ("clip.webm", WEBM_BYTES, "video/webm")}, headers=headers)
+    assert r_webm.status_code == 201
+    webm = r_webm.json()
+    assert webm["kind"] == "video"
+    assert webm["mime"] == "video/webm"
+
+    # Empty file rejected with 400
+    r_empty = client.post("/api/media", files={"file": ("empty.mp4", b"", "video/mp4")}, headers=headers)
+    assert r_empty.status_code == 400
+    assert "empty" in r_empty.json()["detail"].lower()
+
+    # Mismatched declared content-type rejected with 415
+    r_bad_ct = client.post("/api/media", files={"file": ("clip.mp4", MP4_BYTES, "text/plain")}, headers=headers)
+    assert r_bad_ct.status_code == 415
+
+    # Deployed origin + forwarded host produces public HTTPS URL and CORS header
+    r_dep = client.post(
+        "/api/media",
+        files={"file": ("prod.mp4", MP4_BYTES, "video/mp4")},
+        headers={
+            **headers,
+            "Origin": "https://creatoros-frontend-theta.vercel.app",
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "creatoros-7wyv.onrender.com",
+        },
+    )
+    assert r_dep.status_code == 201
+    assert r_dep.headers.get("access-control-allow-origin") == "https://creatoros-frontend-theta.vercel.app"
+    assert r_dep.json()["url"].startswith("https://creatoros-7wyv.onrender.com/api/media/file/")
+
+    # Clerk azp accepts deployed Vercel origin as well
+    prod_token = mint(sub="video_user", azp="https://creatoros-frontend-theta.vercel.app")
+    assert client.get("/api/me", headers=auth(prod_token)).status_code == 200
