@@ -103,6 +103,12 @@ async function loadDrafts() {
     if (draft.article_url) main.append(el("p", "row__meta", `Link: ${draft.article_url}`));
     if (draft.trend_note) main.append(el("p", "row__meta", `Trends: ${draft.trend_note}`));
     if (draft.note) main.append(el("p", "row__meta", draft.note));
+    if (draft.publish_status === "unknown") {
+      main.append(el("p", "row__meta", "Publishing result is uncertain. Check the post on LinkedIn before retrying; CreatorOS will not resubmit it automatically."));
+    }
+    if (draft.publish_status === "publishing") {
+      main.append(el("p", "row__meta", "This post is being sent to LinkedIn. Refresh this page to check the result."));
+    }
     if (draft.video_url) {
       const video = el("video", "media-card__preview");
       video.controls = true; video.preload = "metadata"; video.src = draft.video_url;
@@ -110,6 +116,38 @@ async function loadDrafts() {
       main.append(video);
     }
     row.append(main);
+    const history = el("details", "draft-history");
+    history.append(el("summary", "", "Version history"));
+    history.addEventListener("toggle", async () => {
+      if (!history.open || history.dataset.loaded === "true") return;
+      const entries = el("div", "draft-history__entries");
+      try {
+        const versions = await api.get(`/api/drafts/${draft.id}/versions`);
+        if (!versions.length) entries.append(el("p", "row__meta", "Edits will be saved here as versions."));
+        versions.forEach((version) => {
+          const entry = el("div", "draft-history__entry");
+          entry.append(el("p", "row__title", `Version ${version.version_number}: ${version.title}`));
+          entry.append(el("p", "row__meta", `${when(version.saved_at)} · ${version.caption || "No caption"}`));
+          if (version.hashtags) entry.append(el("p", "row__meta", version.hashtags));
+          if (version.article_url) entry.append(el("p", "row__meta", version.article_url));
+          if (draft.status === "pending_approval") {
+            entry.append(button("Restore version", async () => {
+              if (!window.confirm(`Restore version ${version.version_number}? The current draft will also be saved in history.`)) { await loadDrafts(); return; }
+              await api.post(`/api/drafts/${draft.id}/versions/${version.id}/restore`, {});
+              showToast("Draft version restored.", "success");
+              await loadDrafts();
+            }));
+          }
+          entries.append(entry);
+        });
+        history.append(entries);
+        history.dataset.loaded = "true";
+      } catch (error) {
+        entries.append(el("p", "row__meta", error.message));
+        history.append(entries);
+      }
+    });
+    row.append(history);
     if (draft.status === "pending_approval") {
       const actions = el("div", "toolbar");
       const decide = (decision) => async () => { await api.post(`/api/drafts/${draft.id}/decision`, { decision }); await Promise.all([loadDrafts(), loadNotifications()]); };
@@ -136,7 +174,7 @@ async function loadDrafts() {
         dl.setAttribute("download", "");
         actions.append(dl);
       }
-      if (draft.platform === "linkedin" && draft.publish_status !== "published") {
+      if (draft.platform === "linkedin" && !["published", "publishing", "unknown"].includes(draft.publish_status)) {
         const pubBtn = el("button", "btn btn-primary btn-sm", "Publish to LinkedIn");
         pubBtn.type = "button";
         pubBtn.addEventListener("click", async () => {

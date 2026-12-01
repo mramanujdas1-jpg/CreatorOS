@@ -27,7 +27,7 @@ async function loadCollaborations(role) {
     const main = el("div", "row__main");
     main.append(
       el("p", "row__title", `${item.creator_name} — ${item.status.toUpperCase()}`),
-      el("p", "row__meta", `Followers: ${fmtMetric(item.creator_followers)} | Avg views: ${fmtMetric(item.creator_avg_views)}${item.offer_amount ? ` | Offer: ${item.offer_amount}` : ""}`),
+      el("p", "row__meta", `${item.campaign_title ? `${item.campaign_title} | ` : ""}Followers: ${fmtMetric(item.creator_followers)} | Avg views: ${fmtMetric(item.creator_avg_views)} (${item.creator_metrics_status || "Not available"})${item.offer_amount ? ` | Offer: ${item.offer_amount}` : ""}`),
       item.message ? el("p", "row__meta", item.message) : null
     );
     row.append(main);
@@ -49,6 +49,68 @@ async function loadCollaborations(role) {
       });
       actions.append(accept, decline);
       row.append(actions);
+    } else if (role === "creator" && item.status === "applied") {
+      const withdraw = el("button", "btn btn-secondary btn-sm", "Withdraw application");
+      withdraw.type = "button";
+      withdraw.addEventListener("click", async () => {
+        try { await api.patch(`/api/brand/collaborations/${item.id}`, { status: "withdrawn" }); showToast("Application withdrawn.", "success"); await loadCollaborations(role); }
+        catch (error) { showToast(error.message, "error"); }
+      });
+      row.append(withdraw);
+    } else if (role === "seller" && item.status === "applied") {
+      const actions = el("div", "toolbar");
+      for (const [status, label] of [["accepted", "Accept application"], ["declined", "Decline"]]) {
+        const button = el("button", status === "accepted" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm", label);
+        button.type = "button";
+        button.addEventListener("click", async () => { try { await api.patch(`/api/brand/collaborations/${item.id}`, { status }); showToast(`Application ${status}.`, "success"); await loadCollaborations(role); } catch (error) { showToast(error.message, "error"); } });
+        actions.append(button);
+      }
+      row.append(actions);
+    } else if (role === "seller" && item.status === "accepted") {
+      const complete = el("button", "btn btn-secondary btn-sm", "Mark completed");
+      complete.type = "button";
+      complete.addEventListener("click", async () => {
+        if (!window.confirm("Mark this accepted collaboration completed?")) return;
+        complete.disabled = true;
+        try {
+          await api.patch(`/api/brand/collaborations/${item.id}`, { status: "completed" });
+          showToast("Collaboration marked complete.", "success");
+          await loadCollaborations(role);
+        } catch (error) {
+          complete.disabled = false;
+          showToast(error.message, "error");
+        }
+      });
+      row.append(complete);
+    }
+    list.append(row);
+  });
+}
+
+async function loadCampaigns() {
+  const campaigns = await api.get("/api/brand/campaigns/discover");
+  const list = $("campaign-results-list");
+  list.replaceChildren();
+  if (!campaigns.length) { list.append(el("li", "row__meta", "No open campaigns are available right now.")); return; }
+  campaigns.forEach((campaign) => {
+    const row = el("li", "row");
+    const details = el("div", "row__main");
+    details.append(el("p", "row__title", `${campaign.title} — ${campaign.brand_name}`),
+      el("p", "row__meta", `${campaign.objective} | ${campaign.preferred_platform} | Minimum ${fmtMetric(campaign.min_followers)} followers and ${fmtMetric(campaign.min_avg_views)} avg views`),
+      campaign.deliverables ? el("p", "row__meta", campaign.deliverables) : null,
+      campaign.application_status ? el("p", "row__meta", `Status: ${campaign.application_status}`) : null);
+    row.append(details);
+    if (!campaign.application_status) {
+      const apply = el("button", "btn btn-primary btn-sm", "Apply");
+      apply.type = "button";
+      apply.addEventListener("click", async () => {
+        const message = window.prompt("Add a short message to the brand (optional):", "");
+        if (message === null) return;
+        apply.disabled = true;
+        try { await api.post(`/api/brand/campaigns/${campaign.id}/apply`, { message }); showToast("Application sent.", "success"); await loadCampaigns(); await loadCollaborations("creator"); }
+        catch (error) { apply.disabled = false; showToast(error.message, "error"); }
+      });
+      row.append(apply);
     }
     list.append(row);
   });
@@ -189,6 +251,8 @@ export async function initCollaborations(user) {
     $("collab-intro").textContent = "Opt in to brand deals, control your shared metrics, and respond to invitations.";
     $("creator-optin-panel").hidden = false;
     await initCreatorOptIn();
+    $("campaign-discovery-panel").hidden = false;
+    await loadCampaigns();
   }
 
   await loadCollaborations(role);

@@ -70,6 +70,7 @@ class Collaboration(Base):
     creator_platform: Mapped[str] = mapped_column(String(30), default="instagram")
     creator_followers: Mapped[int] = mapped_column(Integer, default=0)
     creator_avg_views: Mapped[int] = mapped_column(Integer, default=0)
+    creator_metrics_status: Mapped[str] = mapped_column(String(20), default="Not available")
     offer_amount: Mapped[str] = mapped_column(String(60), default="")
     message: Mapped[str] = mapped_column(String(600), default="")
     status: Mapped[str] = mapped_column(String(20), default="invited")  # invited, accepted, declined, completed

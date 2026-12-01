@@ -45,6 +45,8 @@ class Settings:
     facebook_app_id: str
     facebook_app_secret: str
     facebook_api_version: str
+    tiktok_client_key: str
+    tiktok_client_secret: str
     linkedin_client_id: str
     linkedin_client_secret: str
     gemini_api_key: str
@@ -78,6 +80,8 @@ def load_settings() -> Settings:
         facebook_app_id=_clean_env("FACEBOOK_APP_ID"),
         facebook_app_secret=_clean_env("FACEBOOK_APP_SECRET"),
         facebook_api_version=os.getenv("FACEBOOK_API_VERSION", "v26.0"),
+        tiktok_client_key=_clean_env("TIKTOK_CLIENT_KEY"),
+        tiktok_client_secret=_clean_env("TIKTOK_CLIENT_SECRET"),
         linkedin_client_id=_clean_env("LINKEDIN_CLIENT_ID"),
         linkedin_client_secret=_clean_env("LINKEDIN_CLIENT_SECRET"),
         gemini_api_key=_clean_env("GEMINI_API_KEY"),

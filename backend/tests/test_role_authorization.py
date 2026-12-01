@@ -17,8 +17,6 @@ def test_creator_only_routes_return_403_for_seller(client, mint):
     creator_only_calls = [
         ("GET", "/api/automation/plans"),
         ("POST", "/api/automation/plans"),
-        ("GET", "/api/notifications"),
-        ("POST", "/api/notifications/read-all"),
         ("GET", "/api/drafts"),
         ("GET", "/api/automation/rules"),
         ("GET", "/api/connections"),
@@ -81,9 +79,26 @@ def test_collaboration_ownership_and_access_control(client, mint, session_factor
     creator_a = _onboard(client, mint, sub="creator_collab_a", role="creator", name="Creator A")
     creator_b = _onboard(client, mint, sub="creator_collab_b", role="creator", name="Creator B")
 
+    for creator_headers in (creator_a, creator_b):
+        assert client.put("/api/brand/creator-profile", json={"open_to_deals": True}, headers=creator_headers).status_code == 200
+
     creator_a_id = client.get("/api/me", headers=creator_a).json()["id"]
     creator_b_id = client.get("/api/me", headers=creator_b).json()["id"]
     seller_a_id = client.get("/api/me", headers=seller_a).json()["id"]
+
+    completed_profile = client.put(
+        "/api/brand/profile",
+        json={
+            "brand_name": "Seller A Brand",
+            "business_type": "ecommerce",
+            "description": "A seller account used to test collaboration ownership.",
+            "target_audience": "Online shoppers",
+            "goals": "Test creator collaboration access.",
+            "budget": "$1,000",
+        },
+        headers=seller_a,
+    )
+    assert completed_profile.status_code == 200
 
     # Unmapped creator without creator_user_id is rejected
     bad_create = client.post(
@@ -146,8 +161,23 @@ def test_collaboration_ownership_and_access_control(client, mint, session_factor
 
     # 5: Creator A can update their own collaboration
     assert client.patch(f"/api/brand/collaborations/{cid_a}", json={"status": "accepted"}, headers=creator_a).status_code == 200
+    assert any(item["kind"] == "collaboration_invite" for item in client.get("/api/notifications", headers=creator_a).json())
+    assert any(item["kind"] == "collaboration_response" for item in client.get("/api/notifications", headers=seller_a).json())
+    # A participant can only perform the transition assigned to their role.
+    assert client.patch(f"/api/brand/collaborations/{cid_a}", json={"status": "completed"}, headers=creator_a).status_code == 409
+    assert client.patch(f"/api/brand/collaborations/{cid_a}", json={"status": "completed"}, headers=seller_a).status_code == 200
+    assert any(item["kind"] == "collaboration_completed" for item in client.get("/api/notifications", headers=creator_a).json())
+    assert client.patch(f"/api/brand/collaborations/{cid_a}", json={"status": "declined"}, headers=seller_a).status_code == 409
 
     # 4: Seller B cannot update Seller A's collaboration; 8: Nonexistent returns 404, unauthenticated returns 401
     assert client.patch(f"/api/brand/collaborations/{cid_a}", json={"status": "declined"}, headers=seller_b).status_code == 403
     assert client.patch("/api/brand/collaborations/999999", json={"status": "declined"}, headers=seller_a).status_code == 404
     assert client.get("/api/brand/collaborations").status_code == 401
+
+
+def test_seller_can_read_only_their_own_collaboration_notifications(client, mint):
+    seller = _onboard(client, mint, sub="seller_notif_owner", role="seller", name="Seller")
+    other = _onboard(client, mint, sub="seller_notif_other", role="seller", name="Other Seller")
+    assert client.get("/api/notifications", headers=seller).status_code == 200
+    assert client.get("/api/notifications", headers=other).json() == []
+    assert client.post("/api/notifications/read-all", headers=seller).status_code == 204

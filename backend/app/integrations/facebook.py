@@ -32,19 +32,25 @@ class FacebookAdapter(PlatformAdapter):
         long = self._request("GET", f"{self._graph()}/oauth/access_token", "Extending the Facebook connection",
                              params={"grant_type": "fb_exchange_token", "client_id": settings.facebook_app_id,
                                      "client_secret": settings.facebook_app_secret, "fb_exchange_token": short["access_token"]})
-        return TokenSet(long.get("access_token", short["access_token"]), None, long.get("expires_in"), SCOPES)
+        return TokenSet(long.get("access_token", short["access_token"]), None, long.get("expires_in"), long.get("scope", ""))
 
     def account_info(self, access_token):
         data = self._request("GET", f"{self._graph()}/me", "Reading your Facebook account",
-                             params={"fields": "id,name", "access_token": access_token})
+                             headers={"Authorization": f"Bearer {access_token}"}, params={"fields": "id,name"}, retryable=True)
         return AccountInfo(str(data["id"]), data.get("name", "Facebook account"))
 
     def revoke(self, token):
-        self.http.delete(f"{self._graph()}/me/permissions", params={"access_token": token})
+        self.http.delete(f"{self._graph()}/me/permissions", headers={"Authorization": f"Bearer {token}"})
 
-    def overview(self, access_token):
-        me = self._request("GET", f"{self._graph()}/me", "Reading your Facebook account", params={"fields": "id,name", "access_token": access_token})
+    def overview(self, access_token, cursor=None):
+        if cursor and len(cursor) > 256:
+            raise PlatformError("Facebook returned an invalid page cursor. Refresh the workspace.", "invalid_cursor")
+        me = self._request("GET", f"{self._graph()}/me", "Reading your Facebook account", retryable=True,
+                           headers={"Authorization": f"Bearer {access_token}"}, params={"fields": "id,name"})
         pages = self._request("GET", f"{self._graph()}/me/accounts", "Reading your Pages",
-                              params={"fields": "id,name,category", "limit": 25, "access_token": access_token})
+                              retryable=True, headers={"Authorization": f"Bearer {access_token}"},
+                              params={"fields": "id,name,category", "limit": 25, **({"after": cursor} if cursor else {})})
         return {"profile": {"name": me.get("name")},
-                "pages": [{"id": p["id"], "name": p.get("name"), "category": p.get("category")} for p in pages.get("data", [])]}
+                "pages": [{"id": p["id"], "name": p.get("name"), "category": p.get("category")} for p in pages.get("data", [])],
+                "next_cursor": (pages.get("paging") or {}).get("cursors", {}).get("after")
+                if (pages.get("paging") or {}).get("next") else None}

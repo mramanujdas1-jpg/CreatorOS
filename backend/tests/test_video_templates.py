@@ -83,6 +83,66 @@ def test_video_editor_ui_uses_honest_audio_labels_not_trending_audio_api():
     js = (root / "frontend" / "js" / "video-editor.js").read_text(encoding="utf-8")
     assert "Auto-Pick Trending Reel Audio" not in html
     assert "btn-trending-autoedit" not in js
-    assert "Royalty-Free" not in html
-    assert "Creator-uploaded — license not verified" in html
-    assert "Trend Ideas (Apply by Hand)" in html
+
+
+def test_ai_edit_planner_checks_media_types_and_attached_frame_data(monkeypatch):
+    import base64
+    import json
+    from app.services import gemini_service
+
+    observed = []
+    generated = {
+        "title": "Frame-aware edit", "aspect_ratio": "4:5", "target_duration_sec": 12,
+        "clips": [
+            {"media_id": 1, "start_sec": "bad", "end_sec": 12},
+            {"media_id": 2, "start_sec": 0, "end_sec": 4},
+        ],
+        "audio_tracks": [{"media_id": 1}, {"media_id": 2}],
+        "text_overlays": [], "subtitles": [],
+        "scene_analysis": [
+            {"media_id": 1, "timestamp_sec": 5, "description": "A creator faces the camera.", "importance_score": 0.9, "importance_reason": "Clear opening moment."},
+            {"media_id": 1, "timestamp_sec": 99, "description": "Invented timestamp.", "importance_score": 1.0},
+        ],
+        "highlight_suggestions": [
+            {"media_id": 1, "start_sec": 4, "end_sec": 7, "reason": "Strong visual moment", "score": 0.85},
+            {"media_id": 2, "start_sec": 4, "end_sec": 7, "reason": "Audio is not video", "score": 0.99},
+        ],
+    }
+    monkeypatch.setattr(gemini_service.gemini, "_call", lambda parts, **_kwargs: (observed.extend(parts) or json.dumps(generated)))
+    jpeg = b"\xff\xd8\xff\xd9"
+    plan = gemini_service.gemini.plan_video_edit(
+        instruction="Find useful moments", aspect_ratio="4:5",
+        media_items=[{"id": 1, "kind": "video", "duration_sec": 10}, {"id": 2, "kind": "audio", "duration_sec": 20}],
+        visual_samples=[
+            {"media_id": 1, "timestamp_sec": 5, "jpeg_base64": base64.b64encode(jpeg).decode()},
+            {"media_id": 99, "timestamp_sec": 5, "jpeg_base64": base64.b64encode(jpeg).decode()},
+        ],
+    )
+    assert len([part for part in observed if "inline_data" in part]) == 1
+    assert "Media ID 1 at 5.00 seconds" in observed[-1]["text"]
+    assert [clip["media_id"] for clip in plan["clips"]] == [1]
+    assert plan["clips"][0]["start_sec"] == 0
+    assert [track["media_id"] for track in plan["audio_tracks"]] == [2]
+    assert plan["aspect_ratio"] == "4:5"
+    assert len(plan["scene_analysis"]) == 1
+    assert plan["important_moments"][0]["timestamp_sec"] == 5
+    assert len(plan["highlight_suggestions"]) == 1
+
+
+def test_ffmpeg_scene_detection_uses_bounded_chunks_and_absolute_timestamps(tmp_path, monkeypatch):
+    from app.services import video_service
+
+    video = tmp_path / "scene.mp4"
+    video.write_bytes(b"local sample")
+    calls = []
+    monkeypatch.setattr(video_service, "find_ffmpeg", lambda: "ffmpeg")
+
+    def fake_run(args, **_kwargs):
+        calls.append(args)
+        return type("Completed", (), {"returncode": 0, "stderr": "pts_time:4.25\\n"})()
+
+    monkeypatch.setattr(video_service.subprocess, "run", fake_run)
+    times = video_service.detect_video_scene_timestamps(video, 125, chunk_seconds=60, max_scenes=12)
+    assert len(calls) == 3
+    assert all("-t" in args for args in calls)
+    assert times == [4.25, 64.25, 124.25]

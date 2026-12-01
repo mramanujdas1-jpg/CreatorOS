@@ -11,6 +11,7 @@ from ..database import get_db
 from ..models.user import User
 from ..security.permissions import current_user, require_role
 from ..services.gemini_service import AIError, gemini
+from ..services.rate_limit_service import enforce_user_ai_limit
 from .media import MediaOut, _own, _out, _path
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -43,8 +44,9 @@ class GenerateOut(BaseModel):
 
 
 @router.post("/generate", response_model=GenerateOut)
-def generate_content(data: GenerateIn, user: User = Depends(require_role("creator"))):
+def generate_content(data: GenerateIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
     try:
+        enforce_user_ai_limit(db, user.id)
         gemini.check_rate_limit(user.id)
         draft = gemini.generate_draft(
             topic=data.topic,
@@ -70,6 +72,7 @@ def suggest_media_tags(media_id: int, user: User = Depends(require_role("creator
     if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Media file not found on disk.")
     try:
+        enforce_user_ai_limit(db, user.id)
         gemini.check_rate_limit(user.id)
         tags = gemini.suggest_tags(image_bytes=file_path.read_bytes(), mime_type=item.mime)
     except AIError as err:
@@ -178,10 +181,11 @@ class VoiceExecuteIn(BaseModel):
 
 
 @router.post("/chat", response_model=ChatOut)
-def ai_chat(data: ChatIn, user: User = Depends(current_user)):
+def ai_chat(data: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     reply, _ = _propose_action_fallback(data.message, user.role)
     if settings.gemini_api_key:
         try:
+            enforce_user_ai_limit(db, user.id)
             gemini.check_rate_limit(user.id)
             prompt = (
                 f"You are CreatorOS AI, a concise voice assistant for a '{user.role}' on page '{data.context_page}'. "
@@ -195,18 +199,17 @@ def ai_chat(data: ChatIn, user: User = Depends(current_user)):
 
 
 @router.post("/voice-command", response_model=VoiceCommandOut)
-def voice_command(data: ChatIn, user: User = Depends(current_user)):
+def voice_command(data: ChatIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Parse a voice or text command into a concise reply and an optional proposed_action that ALWAYS requires confirmation."""
-    allowed = sorted(CREATOR_VOICE_ACTIONS if user.role == "creator" else SELLER_VOICE_ACTIONS)
     if settings.gemini_api_key:
         try:
+            enforce_user_ai_limit(db, user.id)
             gemini.check_rate_limit(user.id)
             prompt = (
                 "You are CreatorOS Voice Assistant. Return valid JSON only with keys: "
-                "reply (string, 1-2 short spoken sentences) and "
-                "proposed_action (null OR object {action_type, label, params}). "
-                f"User role: {user.role}. Allowed action_type values: {allowed}. "
-                "Never invent unsupported actions. Never execute anything without confirmation.\n"
+                "reply (string, 1-2 short spoken sentences). Do not return actions or parameters; "
+                "the server decides whether a supported action can be offered for confirmation. "
+                f"User role: {user.role}. Never claim an action has already happened.\n"
                 f"User: {data.message.strip()}"
             )
             raw = gemini._call([{"text": prompt}], json_mode=True).strip()
@@ -215,16 +218,9 @@ def voice_command(data: ChatIn, user: User = Depends(current_user)):
                 if raw.startswith("json"):
                     raw = raw[4:].strip()
             parsed = json.loads(raw)
-            action = parsed.get("proposed_action")
-            if isinstance(action, dict) and action.get("action_type") in allowed:
-                action = {
-                    "action_type": action["action_type"],
-                    "label": str(action.get("label") or action["action_type"])[:140],
-                    "params": action.get("params") if isinstance(action.get("params"), dict) else {},
-                    "requires_confirmation": True,
-                }
-            else:
-                action = None
+            # Gemini may write the conversational reply, but its output is never
+            # treated as an executable tool call or trusted parameter source.
+            _, action = _propose_action_fallback(data.message, user.role)
             return VoiceCommandOut(reply=str(parsed.get("reply") or "Ready."), proposed_action=action, used_gemini=True)
         except (AIError, json.JSONDecodeError, TypeError, ValueError):
             pass

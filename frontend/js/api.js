@@ -48,6 +48,7 @@ export const api = {
   get: (path) => apiRequest(path),
   post: (path, body) => apiRequest(path, { method: "POST", body }),
   patch: (path, body) => apiRequest(path, { method: "PATCH", body }),
+  put: (path, body) => apiRequest(path, { method: "PUT", body }),
   delete: (path) => apiRequest(path, { method: "DELETE" }),
   upload: (path, formData) => apiRequest(path, { method: "POST", body: formData }),
 };

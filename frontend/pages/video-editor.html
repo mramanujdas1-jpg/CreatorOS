@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/dashboard.css">
   <link rel="stylesheet" href="/css/workspace.css">
-  <link rel="stylesheet" href="/css/studio.css">
+  <link rel="stylesheet" href="/css/studio.css?v=video-editor-theme-20261202">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body class="app" data-page="video-editor" data-role="creator">
@@ -116,6 +116,7 @@
                   <option value="9:16">9:16 Reels / Shorts</option>
                   <option value="1:1">1:1 Square</option>
                   <option value="16:9">16:9 YouTube</option>
+                  <option value="4:5">4:5 Portrait Feed</option>
                   <option value="custom">Custom</option>
                 </select>
                 <button class="btn btn-secondary studio-btn-xs" type="button" id="btn-fullscreen">Fullscreen</button>
@@ -193,7 +194,7 @@
               </div>
               <button class="btn btn-primary studio-btn-xs" type="button" id="btn-ai-plan">Generate AI Edit Plan</button>
               <div id="ai-plan-output">
-                <p class="studio-media-meta">Gemini inspects your Media Library metadata and builds an editable timeline plan. You can tweak every clip before exporting.</p>
+                <p class="studio-media-meta">Gemini uses media names, FFprobe details and, when FFmpeg/FFprobe are available, up to three sampled frames from each of your three most recent videos. Sampled frames are sent to Gemini. Review and edit every clip before exporting.</p>
               </div>
             </div>
           </aside>
@@ -250,6 +251,7 @@
             <option value="9:16">9:16 (1080x1920 Reels / Shorts)</option>
             <option value="1:1">1:1 (1080x1080 Square)</option>
             <option value="16:9">16:9 (1920x1080 YouTube)</option>
+            <option value="4:5">4:5 (1080x1350 Portrait Feed)</option>
             <option value="custom">Custom Dimensions</option>
           </select>
         </div>
@@ -290,6 +292,7 @@
           </div>
         </div>
         <p class="studio-media-meta" id="exp-status" role="status"></p>
+        <button class="btn btn-secondary" type="button" id="btn-cancel-render" hidden>Cancel Render</button>
         <button class="btn btn-primary" type="submit" id="btn-start-export">Start Render &amp; Save to Media Library</button>
       </form>
     </div>

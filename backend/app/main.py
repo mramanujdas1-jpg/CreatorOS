@@ -1,7 +1,8 @@
 """Starts the CreatorOS API.  Run from the backend folder:  py -m uvicorn app.main:app --reload --port 8000"""
 from contextlib import asynccontextmanager
+import re
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
@@ -14,12 +15,21 @@ from .automation.scheduler import start_scheduler
 from .config import settings
 from .database import Base, SessionLocal, engine
 from .mongo import attach_mongo_sync, hydrate_from_mongo, mongo_diagnostics
-from .routers import account, ai, analytics, automation, brand, connections, media, video
+from .routers import account, agent, ai, analytics, automation, brand, connections, media, video
+from .services.rate_limit_service import enforce_api_rate_limit
+
+
+def _column_type_for_dialect(ddl_type: str, dialect_name: str) -> str:
+    if dialect_name == "postgresql":
+        ddl_type = re.sub(r"\bDATETIME\b", "TIMESTAMP", ddl_type, flags=re.IGNORECASE)
+        ddl_type = re.sub(r"(BOOLEAN\s+NOT NULL\s+DEFAULT)\s+0\b", r"\1 FALSE", ddl_type, flags=re.IGNORECASE)
+    return ddl_type
 
 
 def _ensure_column(table: str, column: str, ddl_type: str) -> None:
     cols = {col["name"] for col in inspect(engine).get_columns(table)}
     if column not in cols:
+        ddl_type = _column_type_for_dialect(ddl_type, engine.dialect.name)
         with engine.begin() as conn:
             conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl_type}"))
 
@@ -44,23 +54,27 @@ def _ensure_schema_columns() -> None:
     _ensure_column("users", "trend_region", "VARCHAR(8)")
     _ensure_column("users", "autopilot_paused", "BOOLEAN NOT NULL DEFAULT 0")
     _ensure_column("collaborations", "creator_user_id", "INTEGER REFERENCES users(id)")
+    _ensure_column("collaborations", "creator_metrics_status", "VARCHAR(20) NOT NULL DEFAULT 'Not available'")
     _ensure_column("brand_profiles", "goals", "VARCHAR(300) NOT NULL DEFAULT ''")
     _ensure_column("brand_profiles", "budget", "VARCHAR(60) NOT NULL DEFAULT ''")
     _ensure_column("brand_profiles", "onboarding_completed", "BOOLEAN NOT NULL DEFAULT 0")
+    _ensure_column("video_jobs", "render_spec_json", "TEXT NOT NULL DEFAULT '{}'")
+    _ensure_column("video_jobs", "progress_percent", "INTEGER DEFAULT 0")
+    _ensure_column("video_jobs", "render_duration_sec", "FLOAT")
+    _ensure_column("video_jobs", "attempts", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column("video_jobs", "max_retries", "INTEGER NOT NULL DEFAULT 2")
+    _ensure_column("video_jobs", "next_retry_at", "TIMESTAMP")
+    _ensure_column("video_jobs", "cancel_requested", "BOOLEAN NOT NULL DEFAULT FALSE")
+    _ensure_column("video_jobs", "worker_heartbeat_at", "TIMESTAMP")
+    _ensure_column("agent_tasks", "retry_count", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column("social_connections", "refresh_expires_at", "TIMESTAMP")
+    _ensure_column("social_connections", "last_synced_at", "TIMESTAMP")
+    _ensure_column("social_connections", "last_sync_error", "VARCHAR(300) NOT NULL DEFAULT ''")
 
 
 def _recover_stuck_video_jobs() -> None:
-    db = SessionLocal()
-    try:
-        stuck = db.query(VideoJob).filter(VideoJob.status.in_(["queued", "processing"])).all()
-        for job in stuck:
-            job.status = "failed"
-            job.error_message = "Server restarted before export finished."
-            job.finished_at = utcnow()
-        if stuck:
-            db.commit()
-    finally:
-        db.close()
+    from .services.video_service import recover_stale_video_jobs
+    recover_stale_video_jobs(db_factory=SessionLocal)
 
 
 @asynccontextmanager
@@ -76,7 +90,7 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="CreatorOS API", lifespan=lifespan)
+app = FastAPI(title="CreatorOS API", lifespan=lifespan, dependencies=[Depends(enforce_api_rate_limit)])
 
 # Only our own frontend may call the API from a browser. The session token travels in the Authorization header.
 _configured_origins = [o.strip().rstrip("/") for o in settings.frontend_origin.split(",") if o.strip()]
@@ -94,12 +108,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
     allow_origin_regex=r"https://creatoros-frontend.*\.vercel\.app",
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "Range"],
     expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
 )
 
 app.include_router(account.router)
+app.include_router(agent.router)
 app.include_router(automation.router)
 app.include_router(connections.router)
 app.include_router(media.router)

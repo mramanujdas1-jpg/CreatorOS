@@ -60,6 +60,22 @@ class ContentDraft(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class ContentDraftVersion(Base):
+    """Immutable snapshots of prior editable draft content, scoped to its owner."""
+    __tablename__ = "content_draft_versions"
+    __table_args__ = (UniqueConstraint("draft_id", "version_number", name="uq_draft_version_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("content_drafts.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(150))
+    caption: Mapped[str] = mapped_column(String(2000), default="")
+    hashtags: Mapped[str] = mapped_column(String(500), default="")
+    article_url: Mapped[str] = mapped_column(String(500), default="")
+    saved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class AutomationRule(Base):
     """Creator social automation rule: comment auto-reply, story reply, auto-upload/reel, auto-content."""
     __tablename__ = "automation_rules"

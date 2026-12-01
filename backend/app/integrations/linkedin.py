@@ -80,6 +80,7 @@ class LinkedInAdapter(PlatformAdapter):
             "GET",
             USERINFO_URL,
             "Reading your LinkedIn profile",
+            retryable=True,
             headers={"Authorization": f"Bearer {access_token}"},
         )
         sub = data.get("sub")
@@ -88,11 +89,12 @@ class LinkedInAdapter(PlatformAdapter):
         display_name = data.get("name") or " ".join(p for p in (data.get("given_name"), data.get("family_name")) if p) or "LinkedIn member"
         return AccountInfo(str(sub), display_name)
 
-    def overview(self, access_token: str) -> dict:
+    def overview(self, access_token: str, cursor: str | None = None) -> dict:
         data = self._request(
             "GET",
             USERINFO_URL,
             "Reading your LinkedIn profile",
+            retryable=True,
             headers={"Authorization": f"Bearer {access_token}"},
         )
         return {
@@ -209,7 +211,15 @@ class LinkedInAdapter(PlatformAdapter):
         try:
             resp = self.http.post(UGC_POSTS_URL, headers=self._restli_headers(access_token), json=payload)
         except httpx.HTTPError as exc:
-            raise PlatformError("Publishing to LinkedIn failed: the platform could not be reached.") from exc
+            raise PlatformError(
+                "The connection ended before CreatorOS could confirm whether LinkedIn received the post. Check your profile before retrying.",
+                "result_unknown",
+            ) from exc
+        if resp.status_code >= 500:
+            raise PlatformError(
+                "LinkedIn could not confirm the publishing result. Check your profile before retrying.",
+                "result_unknown",
+            )
 
         if resp.status_code in (401, 403):
             raise PlatformError("LinkedIn rejected publishing permission. Reconnect LinkedIn with w_member_social.", "expired")

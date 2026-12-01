@@ -98,6 +98,45 @@ def test_drafts_are_private_and_validated(client, mint):
     assert client.post("/api/drafts", json={"title": "", "platform": "tiktok"}, headers=a).status_code == 422
 
 
+def test_draft_versions_are_private_restorable_and_saved_before_edits(client, mint):
+    owner, other = signed_in(client, mint, "draft_history_owner"), signed_in(client, mint, "draft_history_other")
+    created = client.post("/api/drafts", json={
+        "title": "Original title", "caption": "Original caption", "hashtags": "#first",
+        "article_url": "https://example.com/original", "platform": "linkedin",
+    }, headers=owner).json()
+    draft_id = created["id"]
+    assert client.get(f"/api/drafts/{draft_id}/versions", headers=owner).json() == []
+
+    first_edit = client.patch(f"/api/drafts/{draft_id}", json={"caption": "Updated caption"}, headers=owner)
+    assert first_edit.status_code == 200
+    second_edit = client.patch(f"/api/drafts/{draft_id}", json={"title": "Updated title", "hashtags": "#second"}, headers=owner)
+    assert second_edit.status_code == 200
+    versions = client.get(f"/api/drafts/{draft_id}/versions", headers=owner)
+    assert versions.status_code == 200
+    assert [row["version_number"] for row in versions.json()] == [2, 1]
+    assert versions.json()[1]["caption"] == "Original caption"
+    assert versions.json()[0]["caption"] == "Updated caption"
+
+    assert client.get(f"/api/drafts/{draft_id}/versions", headers=other).status_code == 404
+    assert client.post(
+        f"/api/drafts/{draft_id}/versions/{versions.json()[0]['id']}/restore", json={}, headers=other
+    ).status_code == 404
+
+    restored = client.post(
+        f"/api/drafts/{draft_id}/versions/{versions.json()[1]['id']}/restore", json={}, headers=owner
+    )
+    assert restored.status_code == 200
+    assert restored.json()["title"] == "Original title"
+    assert restored.json()["caption"] == "Original caption"
+    after_restore = client.get(f"/api/drafts/{draft_id}/versions", headers=owner).json()
+    assert [row["version_number"] for row in after_restore] == [3, 2, 1]
+    assert after_restore[0]["title"] == "Updated title"
+    assert client.post(f"/api/drafts/{draft_id}/decision", json={"decision": "approve"}, headers=owner).status_code == 200
+    assert client.post(
+        f"/api/drafts/{draft_id}/versions/{after_restore[1]['id']}/restore", json={}, headers=owner
+    ).status_code == 409
+
+
 def test_auto_prepare_draft_with_video_trends_and_edit_caption(client, mint, tmp_path, session_factory, monkeypatch):
     import json
     from pathlib import Path

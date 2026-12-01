@@ -194,7 +194,256 @@
 .studio-upload-status { font-size: 0.74rem; margin: 0; color: #cbd2df; overflow-wrap: anywhere; }
 .studio-upload-status.is-error { color: #ff8a8a; }
 .studio-upload-status.is-success { color: #7ee2a8; }
+.studio-render-progress { display: block; width: min(100%, 22rem); height: 0.55rem; margin-top: 0.45rem; accent-color: var(--accent, #f26a2e); }
 
 @media (max-width: 1120px) {
   .studio-main { grid-template-columns: 1fr; }
+}
+
+/* Video editor black, blue and red theme. Keep all styling scoped to this page. */
+body[data-page="video-editor"] {
+  --studio-background: #000000;
+  --studio-panel: #171717;
+  --studio-timeline: #101010;
+  --studio-input: #1C1C1C;
+  --studio-border: #292929;
+  --studio-text: #F2F2F2;
+  --studio-secondary-text: #929292;
+  --studio-action: #173B70;
+  --studio-action-hover: #214E8C;
+  --studio-export: #701B27;
+  --studio-export-hover: #8A2533;
+  --studio-video-clip: #173B70;
+  --studio-video-clip-alt: #214E8C;
+  --studio-audio-clip: #344052;
+  --studio-text-clip: #701B27;
+  --studio-text-clip-alt: #58171F;
+  background: var(--studio-background);
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] .app-shell,
+body[data-page="video-editor"] .app-main,
+body[data-page="video-editor"] .app-content {
+  background: var(--studio-background);
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] .sidebar,
+body[data-page="video-editor"] .topbar,
+body[data-page="video-editor"] .studio-topbar,
+body[data-page="video-editor"] .studio-pane,
+body[data-page="video-editor"] .studio-transport,
+body[data-page="video-editor"] .studio-modal,
+body[data-page="video-editor"] .panel {
+  background-color: var(--studio-panel);
+  color: var(--studio-text);
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] .studio-pane__head,
+body[data-page="video-editor"] .studio-transport,
+body[data-page="video-editor"] .studio-timeline-bar,
+body[data-page="video-editor"] .studio-track__head {
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] .studio-timeline-panel,
+body[data-page="video-editor"] .studio-stage-wrap,
+body[data-page="video-editor"] .studio-timeline-scroll,
+body[data-page="video-editor"] .studio-track__lane {
+  background-color: var(--studio-timeline);
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] .studio-timeline-panel,
+body[data-page="video-editor"] .studio-track,
+body[data-page="video-editor"] .studio-track__head,
+body[data-page="video-editor"] .studio-ruler,
+body[data-page="video-editor"] .studio-ruler__tick {
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] .studio-track__head,
+body[data-page="video-editor"] .studio-timeline-bar {
+  background-color: var(--studio-panel);
+}
+
+body[data-page="video-editor"] .studio-topbar .input,
+body[data-page="video-editor"] .studio-topbar .select,
+body[data-page="video-editor"] .studio-field input,
+body[data-page="video-editor"] .studio-field select,
+body[data-page="video-editor"] .studio-field textarea,
+body[data-page="video-editor"] .studio-modal input,
+body[data-page="video-editor"] .studio-modal select,
+body[data-page="video-editor"] .studio-modal textarea,
+body[data-page="video-editor"] .studio-media-item,
+body[data-page="video-editor"] .studio-upload-box,
+body[data-page="video-editor"] .studio-chip,
+body[data-page="video-editor"] .studio-tab {
+  background-color: var(--studio-input);
+  color: var(--studio-text);
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] #preview-ratio {
+  background-color: var(--studio-input) !important;
+  color: var(--studio-text) !important;
+  border-color: var(--studio-border) !important;
+}
+
+body[data-page="video-editor"] .studio-field[style] {
+  background-color: var(--studio-panel);
+  border-color: var(--studio-border) !important;
+}
+
+body[data-page="video-editor"] .studio-media-thumb,
+body[data-page="video-editor"] .studio-progress {
+  background-color: var(--studio-timeline);
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] .studio-media-meta,
+body[data-page="video-editor"] .studio-field,
+body[data-page="video-editor"] .studio-timecode,
+body[data-page="video-editor"] .studio-ruler {
+  color: var(--studio-secondary-text);
+}
+
+body[data-page="video-editor"] .studio-media-name,
+body[data-page="video-editor"] .studio-upload-box__title,
+body[data-page="video-editor"] .studio-pane__head,
+body[data-page="video-editor"] .studio-field label,
+body[data-page="video-editor"] .studio-modal label {
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] .studio-media-item:hover,
+body[data-page="video-editor"] .studio-tab:hover,
+body[data-page="video-editor"] .studio-chip:hover,
+body[data-page="video-editor"] .studio-upload-box:hover,
+body[data-page="video-editor"] .studio-upload-box.is-over {
+  background-color: var(--studio-panel);
+  border-color: var(--studio-action-hover);
+}
+
+body[data-page="video-editor"] .studio-tab.is-active {
+  background-color: var(--studio-action);
+  color: var(--studio-text);
+  border-color: var(--studio-action);
+}
+
+body[data-page="video-editor"] .studio-upload-box__link {
+  background: transparent;
+  color: var(--studio-action-hover);
+  border: 0;
+}
+
+body[data-page="video-editor"] .studio-content .btn-primary,
+body[data-page="video-editor"] .studio-modal .btn-primary {
+  background-color: var(--studio-action);
+  color: var(--studio-text);
+  border-color: var(--studio-action);
+}
+
+body[data-page="video-editor"] .studio-content .btn-primary:hover,
+body[data-page="video-editor"] .studio-modal .btn-primary:hover {
+  background-color: var(--studio-action-hover);
+  border-color: var(--studio-action-hover);
+}
+
+body[data-page="video-editor"] #btn-open-export,
+body[data-page="video-editor"] #btn-start-export {
+  background-color: var(--studio-export);
+  border-color: var(--studio-export);
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] #btn-top-preview {
+  background-color: var(--studio-action);
+  border-color: var(--studio-action);
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] #btn-open-export:hover,
+body[data-page="video-editor"] #btn-start-export:hover {
+  background-color: var(--studio-export-hover);
+  border-color: var(--studio-export-hover);
+}
+
+body[data-page="video-editor"] #btn-top-preview:hover {
+  background-color: var(--studio-action-hover);
+  border-color: var(--studio-action-hover);
+}
+
+body[data-page="video-editor"] .studio-content .btn-secondary,
+body[data-page="video-editor"] .studio-modal .btn-secondary {
+  background-color: var(--studio-timeline);
+  color: var(--studio-text);
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] .studio-content .btn-secondary:hover,
+body[data-page="video-editor"] .studio-modal .btn-secondary:hover {
+  background-color: var(--studio-panel);
+  border-color: #454545;
+  color: var(--studio-text);
+}
+
+body[data-page="video-editor"] .studio-clip--main_video,
+body[data-page="video-editor"] .studio-clip--overlay {
+  background-color: var(--studio-video-clip);
+}
+
+body[data-page="video-editor"] .studio-clip--images {
+  background-color: var(--studio-video-clip-alt);
+}
+
+body[data-page="video-editor"] .studio-clip--audio {
+  background-color: var(--studio-audio-clip);
+}
+
+body[data-page="video-editor"] .studio-clip--text {
+  background-color: var(--studio-text-clip);
+}
+
+body[data-page="video-editor"] .studio-clip--subtitles {
+  background-color: var(--studio-text-clip-alt);
+}
+
+body[data-page="video-editor"] .studio-clip.is-selected {
+  border: 2px solid #FFFFFF;
+  outline: none;
+  z-index: 3;
+}
+
+body[data-page="video-editor"] .studio-playhead,
+body[data-page="video-editor"] .studio-progress__bar {
+  background-color: var(--studio-action-hover);
+}
+
+body[data-page="video-editor"] .studio-scrubber,
+body[data-page="video-editor"] .studio-render-progress {
+  accent-color: var(--studio-action-hover);
+}
+
+body[data-page="video-editor"] :is(button, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--studio-action-hover);
+  outline-offset: 2px;
+}
+
+body[data-page="video-editor"] .studio-modal-backdrop {
+  background-color: rgb(0 0 0 / 82%);
+}
+
+body[data-page="video-editor"] .studio-notice {
+  background-color: var(--studio-panel);
+  color: var(--studio-text);
+  border-color: var(--studio-border);
+}
+
+body[data-page="video-editor"] input::placeholder,
+body[data-page="video-editor"] textarea::placeholder {
+  color: var(--studio-secondary-text);
+  opacity: 1;
 }

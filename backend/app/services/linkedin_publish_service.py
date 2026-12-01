@@ -1,6 +1,7 @@
 """Shared LinkedIn member publishing helper for immediate and scheduled approved drafts."""
 from pathlib import Path
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..integrations.base import PlatformError
@@ -19,6 +20,41 @@ def publish_linkedin_draft(db: Session, draft: ContentDraft, user: User, media_d
         raise PlatformError("Only LinkedIn drafts can be published here.", "unsupported_platform")
     if draft.publish_status == "published" and draft.external_post_id:
         return draft
+    if draft.publish_status in ("publishing", "unknown"):
+        message = (
+            "CreatorOS cannot verify whether LinkedIn received this post. Check your LinkedIn profile before taking any further action."
+            if draft.publish_status == "unknown"
+            else "This post is already being sent to LinkedIn. Check its status again shortly."
+        )
+        raise PlatformError(message, "result_unknown" if draft.publish_status == "unknown" else "already_processing")
+
+    # Claim the row atomically so another API worker or scheduler cannot submit it at the same time.
+    claim = db.execute(
+        update(ContentDraft)
+        .where(
+            ContentDraft.id == draft.id,
+            ContentDraft.user_id == user.id,
+            ContentDraft.status == "approved",
+            ContentDraft.publish_status.notin_(("published", "publishing", "unknown")),
+        )
+        .values(publish_status="publishing", publish_error="")
+        .execution_options(synchronize_session=False)
+    )
+    if claim.rowcount != 1:
+        db.refresh(draft)
+        if draft.publish_status == "published" and draft.external_post_id:
+            return draft
+        if draft.publish_status in ("publishing", "unknown"):
+            message = (
+                "CreatorOS cannot verify whether LinkedIn received this post. Check your LinkedIn profile before taking any further action."
+                if draft.publish_status == "unknown"
+                else "This post is already being sent to LinkedIn. Check its status again shortly."
+            )
+            raise PlatformError(message, "result_unknown" if draft.publish_status == "unknown" else "already_processing")
+        raise PlatformError("This draft is no longer approved for publishing.", "approval_required")
+    draft.publish_status = "publishing"
+    draft.publish_error = ""
+    db.commit()
 
     adapter = ADAPTERS.get("linkedin")
     connection = connection_service.get_connection(db, user, "linkedin") if adapter else None
@@ -34,10 +70,6 @@ def publish_linkedin_draft(db: Session, draft: ContentDraft, user: User, media_d
         draft.publish_error = msg
         db.commit()
         raise PlatformError(msg, "not_configured")
-
-    draft.publish_status = "publishing"
-    draft.publish_error = ""
-    db.commit()
 
     try:
         token = connection_service.usable_token(db, connection, adapter)
@@ -87,7 +119,7 @@ def publish_linkedin_draft(db: Session, draft: ContentDraft, user: User, media_d
         db.commit()
         return draft
     except PlatformError as exc:
-        draft.publish_status = "failed"
+        draft.publish_status = "unknown" if exc.code == "result_unknown" else "failed"
         draft.publish_error = str(exc)[:500]
         db.add(
             Notification(

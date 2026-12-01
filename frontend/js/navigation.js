@@ -6,6 +6,7 @@ import { logout } from "./session.js";
 const NAV_ITEMS = {
   creator: [
     { id: "dashboard", label: "Workspace", href: "/pages/creator-dashboard.html" },
+    { id: "ai-agent", label: "AI Workspace", href: "/pages/ai-agent.html" },
     { id: "social-accounts", label: "Platforms", href: "/pages/social-accounts.html" },
     { id: "automation", label: "Automation", href: "/pages/automation.html" },
     { id: "video-editor", label: "AI Video Editor", href: "/pages/video-editor.html" },
@@ -16,6 +17,7 @@ const NAV_ITEMS = {
   ],
   seller: [
     { id: "dashboard", label: "Brand Home", href: "/pages/seller-dashboard.html" },
+    { id: "ai-agent", label: "AI Workspace", href: "/pages/ai-agent.html" },
     { id: "collaborations", label: "Find Creators", href: "/pages/collaborations.html" },
     { id: "campaigns", label: "Campaigns", href: "/pages/campaigns.html" },
   ],

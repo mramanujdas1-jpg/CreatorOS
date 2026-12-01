@@ -16,6 +16,8 @@ os.environ["FACEBOOK_APP_ID"] = "test-fb-id"
 os.environ["FACEBOOK_APP_SECRET"] = "test-fb-secret"
 os.environ["LINKEDIN_CLIENT_ID"] = "test-li-id"
 os.environ["LINKEDIN_CLIENT_SECRET"] = "test-li-secret"
+os.environ["TIKTOK_CLIENT_KEY"] = "test-tiktok-key"
+os.environ["TIKTOK_CLIENT_SECRET"] = "test-tiktok-secret"
 from cryptography.fernet import Fernet as _Fernet  # noqa: E402
 os.environ["TOKEN_ENCRYPTION_KEY"] = _Fernet.generate_key().decode()
 

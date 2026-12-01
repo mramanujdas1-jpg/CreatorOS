@@ -12,6 +12,7 @@ from ..models.user import User
 from ..security.permissions import require_role
 from ..services import analytics_service
 from ..services.gemini_service import AIError, gemini
+from ..services.rate_limit_service import enforce_user_ai_limit
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
@@ -72,6 +73,7 @@ def content_analyzer(user: User = Depends(require_role("creator")), db: Session 
         raise HTTPException(status_code=400, detail="No recent YouTube videos were found to analyze.")
 
     try:
+        enforce_user_ai_limit(db, user.id)
         gemini.check_rate_limit(user.id)
         analysis = gemini.analyze_channel_content(
             channel_title=data["channel"]["title"],

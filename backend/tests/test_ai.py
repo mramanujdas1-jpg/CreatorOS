@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 from app.routers import media as media_router
 from app.services import gemini_service
@@ -89,6 +90,50 @@ def test_generate_retries_on_429_and_reports_quota_error(client, mint, monkeypat
     assert err.status_code == 429
     assert "quota" in err.json()["detail"].lower()
     assert "fake-key" not in err.text
+
+
+@pytest.mark.parametrize(
+    ("provider_error", "expected"),
+    [
+        ({"status": "INVALID_ARGUMENT", "message": "API key not valid. Please pass a valid API key."}, "GEMINI_API_KEY"),
+        ({"status": "PERMISSION_DENIED", "message": "API disabled for project"}, "not enabled"),
+    ],
+)
+def test_generate_maps_google_configuration_errors_safely(client, mint, monkeypatch, provider_error, expected):
+    _set_key(monkeypatch, "private-test-key")
+    monkeypatch.setattr(gemini_service.gemini, "http", httpx.Client(transport=httpx.MockTransport(
+        lambda _r: httpx.Response(400, json={"error": provider_error})
+    )))
+    gemini_service.gemini.reset_rate_limits()
+    headers = _onboard(client, mint, "ai_provider_error")
+    response = client.post("/api/ai/generate", json={"topic": "Desk lighting", "platform": "youtube"}, headers=headers)
+    assert response.status_code == 503
+    assert expected.lower() in response.json()["detail"].lower()
+    assert "private-test-key" not in response.text
+
+
+def test_generate_rejects_malformed_gemini_json(client, mint, monkeypatch):
+    _set_key(monkeypatch, "fake-key")
+    monkeypatch.setattr(gemini_service.gemini, "http", httpx.Client(transport=httpx.MockTransport(
+        lambda _r: httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "not json"}]}}]})
+    )))
+    gemini_service.gemini.reset_rate_limits()
+    headers = _onboard(client, mint, "ai_bad_json")
+    response = client.post("/api/ai/generate", json={"topic": "Desk lighting", "platform": "youtube"}, headers=headers)
+    assert response.status_code == 502
+    assert "malformed" in response.json()["detail"].lower()
+
+
+def test_generate_handles_non_json_error_response(client, mint, monkeypatch):
+    _set_key(monkeypatch, "fake-key")
+    monkeypatch.setattr(gemini_service.gemini, "http", httpx.Client(transport=httpx.MockTransport(
+        lambda _r: httpx.Response(400, text="not json")
+    )))
+    gemini_service.gemini.reset_rate_limits()
+    headers = _onboard(client, mint, "ai_non_json_error")
+    response = client.post("/api/ai/generate", json={"topic": "Desk lighting", "platform": "youtube"}, headers=headers)
+    assert response.status_code == 502
+    assert "rejected" in response.json()["detail"].lower()
 
 
 def test_per_user_ai_rate_limit(client, mint, monkeypatch):
