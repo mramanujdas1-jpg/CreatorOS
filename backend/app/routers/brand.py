@@ -12,10 +12,12 @@ from ..database import get_db
 from ..integrations.base import PlatformError
 from ..integrations.registry import ADAPTERS
 from ..models.brand import BrandProduct, BrandProfile, Campaign, Collaboration, CreatorDealProfile
+from ..models.automation import Notification
 from ..models.user import User, utcnow
 from ..security.permissions import require_role
 from ..services import connection_service
 from ..services.gemini_service import AIError, gemini
+from ..services.rate_limit_service import enforce_user_ai_limit
 
 router = APIRouter(prefix="/api/brand", tags=["brand"])
 
@@ -128,7 +130,21 @@ class CollaborationIn(BaseModel):
 
 
 class CollaborationPatchIn(BaseModel):
-    status: Literal["invited", "accepted", "declined", "completed"]
+    status: Literal["invited", "applied", "accepted", "declined", "withdrawn", "completed"]
+
+
+class CampaignApplicationIn(BaseModel):
+    message: str = Field(default="", max_length=600)
+
+
+def _creator_metrics(profile: CreatorDealProfile | None) -> tuple[int, int, str]:
+    if not profile:
+        return 0, 0, "Not available"
+    if profile.share_verified_metrics and (profile.verified_followers is not None or profile.verified_avg_views is not None):
+        return profile.verified_followers or 0, profile.verified_avg_views or 0, "Verified"
+    if profile.self_reported_followers is not None or profile.self_reported_avg_views is not None:
+        return profile.self_reported_followers or 0, profile.self_reported_avg_views or 0, "Unverified"
+    return 0, 0, "Not available"
 
 
 def _playbook_for(business_type: str) -> dict:
@@ -196,6 +212,7 @@ def generate_brand_content_ideas(user: User = Depends(require_role("seller")), d
     products = db.scalars(select(BrandProduct).where(BrandProduct.user_id == user.id).order_by(BrandProduct.id.desc()).limit(10)).all()
     product_text = ", ".join(p.name for p in products) if products else profile.description
     try:
+        enforce_user_ai_limit(db, user.id)
         gemini.check_rate_limit(user.id)
         result = gemini.generate_brand_content_ideas(
             brand_name=profile.brand_name,
@@ -297,6 +314,57 @@ def create_campaign(data: CampaignIn, user: User = Depends(require_role("seller"
         "status": row.status,
         "created_at": row.created_at,
     }
+
+
+@router.get("/campaigns/discover")
+def discover_campaigns(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    campaigns = db.scalars(select(Campaign).where(Campaign.status == "active").order_by(Campaign.id.desc()).limit(100)).all()
+    results = []
+    for campaign in campaigns:
+        brand = db.scalar(select(BrandProfile).where(BrandProfile.user_id == campaign.user_id))
+        existing = db.scalar(select(Collaboration).where(
+            Collaboration.campaign_id == campaign.id,
+            Collaboration.creator_user_id == user.id,
+            Collaboration.status.in_(["applied", "invited", "accepted", "completed"]),
+        ))
+        results.append({
+            "id": campaign.id, "title": campaign.title, "brand_name": brand.brand_name if brand else "CreatorOS brand",
+            "business_type": campaign.business_type, "objective": campaign.objective, "budget": campaign.budget,
+            "min_followers": campaign.min_followers, "min_avg_views": campaign.min_avg_views,
+            "requires_video_editor": campaign.requires_video_editor, "preferred_platform": campaign.preferred_platform,
+            "deliverables": campaign.deliverables, "application_status": existing.status if existing else None,
+        })
+    return results
+
+
+@router.post("/campaigns/{campaign_id}/apply", status_code=201)
+def apply_to_campaign(campaign_id: int, data: CampaignApplicationIn, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    campaign = db.scalar(select(Campaign).where(Campaign.id == campaign_id, Campaign.status == "active"))
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Active campaign not found.")
+    profile = db.scalar(select(CreatorDealProfile).where(CreatorDealProfile.user_id == user.id))
+    if not profile or not profile.open_to_deals:
+        raise HTTPException(status_code=403, detail="Opt in to brand deals before applying.")
+    followers, avg_views, metric_status = _creator_metrics(profile)
+    if followers < campaign.min_followers or avg_views < campaign.min_avg_views:
+        raise HTTPException(status_code=400, detail="Your shared profile metrics do not meet this campaign's minimums.")
+    existing = db.scalar(select(Collaboration).where(
+        Collaboration.campaign_id == campaign.id, Collaboration.creator_user_id == user.id,
+        Collaboration.status.in_(["applied", "invited", "accepted", "completed"]),
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="You already have an active application or collaboration for this campaign.")
+    row = Collaboration(
+        seller_user_id=campaign.user_id, creator_user_id=user.id, campaign_id=campaign.id,
+        creator_key=f"user:{user.id}", creator_name=user.name or "Creator", creator_platform=profile.verified_platform or campaign.preferred_platform,
+        creator_followers=followers, creator_avg_views=avg_views, message=data.message.strip(), status="applied",
+        creator_metrics_status=metric_status,
+    )
+    db.add(row)
+    db.add(Notification(user_id=campaign.user_id, kind="collaboration_application", title="New campaign application", body=f"{user.name or 'A creator'} applied to {campaign.title}."))
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "campaign_id": campaign.id, "status": row.status, "creator_metrics_status": metric_status}
 
 
 @router.delete("/campaigns/{campaign_id}", status_code=204)
@@ -537,18 +605,22 @@ def list_collaborations(user: User = Depends(require_role("creator", "seller")),
         rows = db.scalars(select(Collaboration).where(Collaboration.seller_user_id == user.id).order_by(Collaboration.id.desc())).all()
     else:
         rows = db.scalars(select(Collaboration).where(Collaboration.creator_user_id == user.id).order_by(Collaboration.id.desc())).all()
+    campaign_ids = {r.campaign_id for r in rows if r.campaign_id is not None}
+    campaign_titles = {c.id: c.title for c in db.scalars(select(Campaign).where(Campaign.id.in_(campaign_ids))).all()} if campaign_ids else {}
     return [
         {
             "id": r.id,
             "seller_user_id": r.seller_user_id,
             "creator_user_id": r.creator_user_id,
             "campaign_id": r.campaign_id,
+            "campaign_title": campaign_titles.get(r.campaign_id, ""),
             "creator_key": r.creator_key,
             "creator_name": r.creator_name,
             "creator_handle": r.creator_handle,
             "creator_platform": r.creator_platform,
             "creator_followers": r.creator_followers,
             "creator_avg_views": r.creator_avg_views,
+            "creator_metrics_status": r.creator_metrics_status,
             "offer_amount": r.offer_amount,
             "message": r.message,
             "status": r.status,
@@ -573,21 +645,38 @@ def create_collaboration(data: CollaborationIn, user: User = Depends(require_rol
             detail="Selected creator account does not exist or does not have the creator role.",
         )
 
+    campaign = None
+    if data.campaign_id is not None:
+        campaign = db.scalar(select(Campaign).where(Campaign.id == data.campaign_id, Campaign.user_id == user.id, Campaign.status == "active"))
+        if not campaign:
+            raise HTTPException(status_code=404, detail="Active campaign not found.")
+    profile = db.scalar(select(CreatorDealProfile).where(CreatorDealProfile.user_id == creator_user.id))
+    if not profile or not profile.open_to_deals:
+        raise HTTPException(status_code=403, detail="Selected creator is not open to brand deals.")
+    followers, avg_views, _ = _creator_metrics(profile)
+    if campaign and (followers < campaign.min_followers or avg_views < campaign.min_avg_views):
+        raise HTTPException(status_code=400, detail="The selected creator's shared metrics do not meet this campaign's minimums.")
+
     row = Collaboration(
         seller_user_id=user.id,
         creator_user_id=creator_user.id,
-        campaign_id=data.campaign_id,
-        creator_key=data.creator_key.strip(),
-        creator_name=data.creator_name.strip(),
-        creator_handle=data.creator_handle.strip(),
-        creator_platform=data.creator_platform.strip(),
-        creator_followers=data.creator_followers,
-        creator_avg_views=data.creator_avg_views,
+        campaign_id=campaign.id if campaign else None,
+        creator_key=f"user:{creator_user.id}",
+        creator_name=creator_user.name or "Creator",
+        creator_handle="",
+        creator_platform=profile.verified_platform or (campaign.preferred_platform if campaign else data.creator_platform.strip()),
+        creator_followers=followers,
+        creator_avg_views=avg_views,
+        creator_metrics_status=_creator_metrics(profile)[2],
         offer_amount=data.offer_amount.strip(),
         message=data.message.strip(),
         status="invited",
     )
     db.add(row)
+    db.add(Notification(
+        user_id=creator_user.id, kind="collaboration_invite", title="New brand invitation",
+        body="You have a new collaboration invitation from a CreatorOS brand.",
+    ))
     db.commit()
     db.refresh(row)
     return {
@@ -601,6 +690,7 @@ def create_collaboration(data: CollaborationIn, user: User = Depends(require_rol
         "creator_platform": row.creator_platform,
         "creator_followers": row.creator_followers,
         "creator_avg_views": row.creator_avg_views,
+        "creator_metrics_status": row.creator_metrics_status,
         "offer_amount": row.offer_amount,
         "message": row.message,
         "status": row.status,
@@ -616,8 +706,32 @@ def update_collaboration(collab_id: int, data: CollaborationPatchIn, user: User 
     if user.role == "seller":
         if row.seller_user_id != user.id:
             raise HTTPException(status_code=403, detail="Not authorized.")
+        if row.status == "applied" and data.status in ("accepted", "declined"):
+            notification_user_id = row.creator_user_id
+            notification_kind = "campaign_app_response"
+            notification_title = "Campaign application reviewed"
+        elif row.status == "accepted" and data.status == "completed":
+            notification_user_id = row.creator_user_id
+            notification_kind = "collaboration_completed"
+            notification_title = "Collaboration marked complete"
+        else:
+            raise HTTPException(status_code=409, detail="Sellers can review applications or complete accepted collaborations.")
     elif row.creator_user_id is None or row.creator_user_id != user.id:
         raise HTTPException(status_code=403, detail="Not authorized.")
+    else:
+        if row.status == "invited" and data.status in ("accepted", "declined"):
+            notification_title = "Creator responded to an invitation"
+        elif row.status == "applied" and data.status == "withdrawn":
+            notification_title = "Creator withdrew a campaign application"
+        else:
+            raise HTTPException(status_code=409, detail="Creators can respond to invitations or withdraw pending applications.")
+        notification_user_id = row.seller_user_id
+        notification_kind = "collaboration_response"
+    was_application = row.status == "applied"
     row.status = data.status
+    db.add(Notification(
+        user_id=notification_user_id, kind=notification_kind, title=notification_title,
+        body=(f"{row.creator_name} {data.status} the campaign application." if was_application else f"{row.creator_name} {data.status} your collaboration invitation."),
+    ))
     db.commit()
     return {"id": row.id, "status": row.status}

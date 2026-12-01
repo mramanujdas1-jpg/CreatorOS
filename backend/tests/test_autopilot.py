@@ -162,3 +162,52 @@ def test_controlled_upload_reminder_and_paused_linkedin_dedup(session_factory, m
     assert published_calls == [draft.id]
     assert db.query(AutopilotLog).filter_by(action="publish_scheduled_post", status="executed").count() == 1
     db.close()
+
+
+def test_auto_prepare_claims_render_job_before_global_worker_can_pick_it(session_factory, tmp_path, monkeypatch):
+    from app.models.automation import ReminderPlan
+    from app.models.media import MediaFile
+    from app.models.user import User
+    from app.models.video import VideoJob
+    from app.services import reminder_service, video_service
+
+    with session_factory() as db:
+        user = User(clerk_user_id="autoprepare_claim_user", name="Creator", role="creator")
+        db.add(user)
+        db.flush()
+        plan = ReminderPlan(
+            user_id=user.id, title="Weekly short", time_of_day="12:00", days="mon,tue,wed,thu,fri,sat,sun",
+            timezone="UTC", platform="youtube", auto_prepare=True, template="vertical_30s",
+        )
+        media = MediaFile(
+            user_id=user.id, original_name="source.mp4", stored_name="source.mp4", kind="video",
+            mime="video/mp4", size_bytes=100, tags="creator footage",
+        )
+        db.add_all([plan, media])
+        db.commit()
+        plan_id, user_id, media_id = plan.id, user.id, media.id
+
+    monkeypatch.setattr(reminder_service, "fetch_youtube_trends", lambda *_args: ([], ""))
+    monkeypatch.setattr(reminder_service.gemini, "generate_draft", lambda **_kwargs: {
+        "title": "A creator tip", "caption": "A useful tip", "hashtags": ["creator"],
+    })
+    monkeypatch.setattr(reminder_service, "find_ffmpeg", lambda: "ffmpeg")
+    queue_results = []
+
+    def fake_run(job_id, _media_dir, **kwargs):
+        with kwargs["db_factory"]() as db:
+            render = db.get(VideoJob, job_id)
+            assert render.status == "processing"
+            assert render.attempts == 1
+        queue_results.append(video_service.process_next_video_job(db_factory=session_factory))
+        with kwargs["db_factory"]() as db:
+            render = db.get(VideoJob, job_id)
+            render.status = "succeeded"
+            db.commit()
+
+    monkeypatch.setattr(reminder_service, "run_video_job", fake_run)
+    draft_id = reminder_service.prepare_draft_job(
+        plan_id, user_id, media_id, tmp_path, db_factory=session_factory,
+    )
+    assert draft_id is not None
+    assert queue_results == [False]

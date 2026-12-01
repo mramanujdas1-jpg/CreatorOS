@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Workspace | CreatorOS</title>
+  <meta name="description" content="Plan CreatorOS work with AI, review every proposed step and approve actions before they run.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#FBF6EF">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/fraunces-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/reset.css">
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/global.css">
+  <link rel="stylesheet" href="/css/layout.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/dashboard.css">
+  <link rel="stylesheet" href="/css/responsive.css">
+  <link rel="stylesheet" href="/css/agent.css">
+</head>
+<body class="app" data-page="ai-agent">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace">
+      <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      <nav class="sidebar__nav" id="sidebar-nav" aria-label="Workspace navigation"></nav>
+      <div class="sidebar__account" id="sidebar-account"></div>
+    </aside>
+    <div class="app-main">
+      <header class="topbar">
+        <button class="menu-toggle" type="button" data-menu-toggle="sidebar" aria-expanded="false" aria-controls="sidebar"><span class="visually-hidden">Menu</span><span class="menu-toggle__bars" aria-hidden="true"></span></button>
+        <a class="logo" href="/" aria-label="CreatorOS home"><svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#14181F"/><path d="M22.5 11.2A8 8 0 1 0 22.5 20.8" fill="none" stroke="#F26A2E" stroke-width="3.2" stroke-linecap="round"/><circle cx="22.8" cy="16" r="2.6" fill="#8FD0F5"/></svg><span class="logo__text">Creator<b>OS</b></span></a>
+      </header>
+      <main id="main" class="app-content agent-page">
+        <div class="page-head agent-page-head">
+          <div><p class="agent-kicker">YOUR OPERATIONS PARTNER</p><h1>AI Workspace</h1><p class="page-head__intro">Describe the work. Review the plan. Approve each step before CreatorOS acts.</p></div>
+          <span class="agent-mode"><span class="agent-mode__dot"></span>Approval mode</span>
+        </div>
+        <div class="agent-layout">
+          <aside class="agent-history panel" aria-label="Conversation history">
+            <div class="agent-section-head"><h2>Conversations</h2><button id="agent-new-chat" type="button" class="btn btn-secondary btn-sm">New task</button></div>
+            <div id="agent-conversation-list" class="agent-conversation-list"><p class="row__meta">Loading conversations…</p></div>
+          </aside>
+          <section class="agent-work panel" aria-label="AI conversation and task plan">
+            <div id="agent-empty" class="agent-empty">
+              <div class="agent-mark" aria-hidden="true">C</div>
+              <p class="agent-kicker">THINK, PLAN, THEN ACT</p>
+              <h2>What should we work on?</h2>
+              <p>CreatorOS can prepare content drafts and create campaign records. Every proposed action needs your approval.</p>
+              <div class="agent-examples">
+                <button type="button" class="agent-example" data-prompt="Create an Instagram draft for my next product video about behind-the-scenes filming.">Create a content draft</button>
+                <button type="button" class="agent-example" data-role="seller" data-prompt="Create a campaign for our summer product launch on Instagram.">Plan a product campaign</button>
+              </div>
+            </div>
+            <div id="agent-thread" class="agent-thread" hidden></div>
+            <p id="agent-status" class="agent-status" role="status" aria-live="polite"></p>
+            <form id="agent-message-form" class="agent-composer">
+              <label class="visually-hidden" for="agent-message">Describe a task</label>
+              <textarea class="input" id="agent-message" rows="3" maxlength="2000" placeholder="Describe the work you want done…" required></textarea>
+              <div class="agent-composer-foot"><span>Text planning uses Gemini. Credential-like text is redacted. Server-approved tools only; no publishing or messaging. Voice is not part of this workspace yet.</span><button type="submit" class="btn btn-primary">Plan task</button></div>
+            </form>
+          </section>
+          <aside class="agent-memory panel" aria-label="Approved preferences and available tools">
+            <h2>Working context</h2>
+            <p class="row__meta">Only preferences you save here are added to future planning requests sent to Gemini. Credential-like text is redacted.</p>
+            <form id="agent-preference-form" class="agent-pref-form">
+              <label for="agent-pref-key">Preference name</label><input class="input" id="agent-pref-key" name="key" placeholder="writing_tone" pattern="[a-z][a-z0-9_]{1,59}" maxlength="60" required>
+              <label for="agent-pref-value">Preference</label><textarea class="input" id="agent-pref-value" name="value" rows="2" maxlength="500" placeholder="Friendly, clear and concise" required></textarea>
+              <button class="btn btn-secondary btn-sm" type="submit">Save preference</button>
+            </form>
+            <div id="agent-preferences" class="agent-preferences"><p class="row__meta">Loading preferences…</p></div>
+            <details class="agent-tool-details"><summary>Available tools</summary><div id="agent-tool-list" class="agent-tool-list"><p class="row__meta">Loading tools…</p></div></details>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+  <div class="scrim" data-menu-scrim></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

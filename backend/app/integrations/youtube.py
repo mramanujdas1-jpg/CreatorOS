@@ -50,7 +50,7 @@ class YouTubeAdapter(PlatformAdapter):
 
     def account_info(self, access_token):
         data = self._request("GET", f"{settings.google_api_base}/youtube/v3/channels", "Reading your channel",
-                             params={"part": "snippet", "mine": "true"}, headers=self._auth(access_token))
+                             retryable=True, params={"part": "snippet", "mine": "true"}, headers=self._auth(access_token))
         items = data.get("items") or []
         if not items:
             raise PlatformError("This Google account has no YouTube channel.", "no_channel")
@@ -59,10 +59,12 @@ class YouTubeAdapter(PlatformAdapter):
     def revoke(self, token):
         self.http.post(settings.google_revoke_url, data={"token": token})
 
-    def overview(self, access_token):
+    def overview(self, access_token, cursor=None):
+        if cursor and len(cursor) > 256:
+            raise PlatformError("YouTube returned an invalid page cursor. Refresh the workspace.", "invalid_cursor")
         base, headers = f"{settings.google_api_base}/youtube/v3", self._auth(access_token)
         data = self._request("GET", f"{base}/channels", "Reading your channel", headers=headers,
-                             params={"part": "snippet,statistics,contentDetails", "mine": "true"})
+                             params={"part": "snippet,statistics,contentDetails", "mine": "true"}, retryable=True)
         items = data.get("items") or []
         if not items:
             raise PlatformError("This Google account has no YouTube channel.", "no_channel")
@@ -73,15 +75,21 @@ class YouTubeAdapter(PlatformAdapter):
                   "videos": []}
         uploads = channel.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
         if uploads:
+            playlist_params = {"part": "contentDetails", "playlistId": uploads, "maxResults": 10}
+            if cursor:
+                playlist_params["pageToken"] = cursor
             playlist = self._request("GET", f"{base}/playlistItems", "Reading your videos", headers=headers,
-                                     params={"part": "contentDetails", "playlistId": uploads, "maxResults": 10})
+                                     params=playlist_params, retryable=True)
             ids = [item["contentDetails"]["videoId"] for item in playlist.get("items", [])]
             if ids:
                 details = self._request("GET", f"{base}/videos", "Reading video details", headers=headers,
-                                        params={"part": "snippet,statistics", "id": ",".join(ids)})
+                                        params={"part": "snippet,statistics", "id": ",".join(ids)}, retryable=True)
                 for video in details.get("items", []):
                     s, snippet = video.get("statistics", {}), video["snippet"]
                     result["videos"].append({"id": video["id"], "title": snippet["title"], "published_at": snippet.get("publishedAt"),
                                              "views": _num(s.get("viewCount")), "likes": _num(s.get("likeCount")), "comments": _num(s.get("commentCount")),
                                              "thumbnail": (snippet.get("thumbnails", {}).get("medium") or {}).get("url")})
+            result["next_cursor"] = playlist.get("nextPageToken")
+        else:
+            result["next_cursor"] = None
         return result

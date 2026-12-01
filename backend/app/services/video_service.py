@@ -2,12 +2,18 @@
 Commands are always passed as argument lists (never shell strings). Temp files are always cleaned up."""
 import json
 import os
+import base64
+import math
+import re
 import shutil
 import subprocess
 import tempfile
-import uuid
+import threading
+import time
+from datetime import timedelta
 from pathlib import Path
 
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..database import SessionLocal
@@ -19,6 +25,7 @@ ASPECT_DIMENSIONS = {
     "9:16": (1080, 1920),
     "1:1": (1080, 1080),
     "16:9": (1920, 1080),
+    "4:5": (1080, 1350),
 }
 MAX_DURATION_SEC = 180.0
 TEMPLATE_DURATION_CAPS = {
@@ -27,6 +34,219 @@ TEMPLATE_DURATION_CAPS = {
     "square_15s": 15.0,
     "landscape_clean": 60.0,
 }
+
+_PROCESS_LOCK = threading.RLock()
+_ACTIVE_PROCESSES: dict[int, subprocess.Popen] = {}
+
+
+class RenderCancelled(RuntimeError):
+    pass
+
+
+class TransientRenderError(RuntimeError):
+    pass
+
+
+def configured_retry_count() -> int:
+    try:
+        return max(0, min(5, int(os.getenv("VIDEO_JOB_MAX_RETRIES", "2"))))
+    except ValueError:
+        return 2
+
+
+def calculate_progress_percent(out_time_seconds: float | None, duration_seconds: float | None) -> int | None:
+    if (out_time_seconds is None or duration_seconds is None or not math.isfinite(out_time_seconds)
+            or not math.isfinite(duration_seconds) or duration_seconds <= 0):
+        return None
+    return min(99, max(0, int(max(0.0, out_time_seconds) * 100 / duration_seconds)))
+
+
+def _job_cancel_requested(job_id: int, db_factory: sessionmaker[Session]) -> bool:
+    db = db_factory()
+    try:
+        job = db.get(VideoJob, job_id)
+        return bool(job and (job.cancel_requested or job.status in ("cancelling", "cancelled")))
+    finally:
+        db.close()
+
+
+def terminate_video_process(job_id: int) -> bool:
+    with _PROCESS_LOCK:
+        proc = _ACTIVE_PROCESSES.get(job_id)
+    if not proc or proc.poll() is not None:
+        return False
+    proc.terminate()
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=3)
+    return True
+
+
+def _update_job_progress(job_id: int, percent: int | None, db_factory: sessionmaker[Session]) -> bool:
+    db = db_factory()
+    try:
+        values = {"progress_percent": percent}
+        result = db.execute(
+            update(VideoJob)
+            .where(VideoJob.id == job_id, VideoJob.status == "processing", VideoJob.cancel_requested.is_(False))
+            .values(**values, worker_heartbeat_at=utcnow())
+        )
+        db.commit()
+        return result.rowcount == 1
+    finally:
+        db.close()
+
+
+def _run_ffmpeg_job(
+    command: list[str], job_id: int, *, duration_sec: float | None,
+    timeout: int, db_factory: sessionmaker[Session],
+) -> None:
+    """Run FFmpeg with its machine-readable progress channel and drain both pipes."""
+    args = [*command[:-1], "-progress", "pipe:1", "-nostats", command[-1]]
+    try:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 encoding="utf-8", errors="replace", bufsize=1, shell=False)
+    except OSError as exc:
+        raise TransientRenderError("FFmpeg could not start. The worker will retry if attempts remain.") from exc
+    with _PROCESS_LOCK:
+        _ACTIVE_PROCESSES[job_id] = proc
+    if _job_cancel_requested(job_id, db_factory):
+        terminate_video_process(job_id)
+
+    stderr_tail: list[str] = []
+    last_percent: int | None = None
+
+    def read_stderr() -> None:
+        if proc.stderr:
+            for line in proc.stderr:
+                stderr_tail.append(line[-500:])
+                if len(stderr_tail) > 8:
+                    del stderr_tail[0]
+
+    def read_progress() -> None:
+        nonlocal last_percent
+        current_time = None
+        if not proc.stdout:
+            return
+        for line in proc.stdout:
+            key, sep, value = line.strip().partition("=")
+            if not sep:
+                continue
+            if key == "out_time":
+                match = re.fullmatch(r"(\d+):(\d{2}):(\d{2})\.(\d+)", value)
+                if match:
+                    hours, minutes, seconds, fraction = match.groups()
+                    current_time = int(hours) * 3600 + int(minutes) * 60 + int(seconds) + float("0." + fraction)
+            elif key in ("out_time_us", "out_time_ms") and current_time is None:
+                try:
+                    # FFmpeg's out_time_ms field is historically reported in microseconds.
+                    current_time = max(0.0, int(value) / 1_000_000)
+                except ValueError:
+                    pass
+            elif key == "progress":
+                percent = calculate_progress_percent(current_time, duration_sec)
+                if not _update_job_progress(job_id, percent, db_factory):
+                    terminate_video_process(job_id)
+                if percent is not None and (last_percent is None or percent > last_percent):
+                    last_percent = percent
+                current_time = None
+
+    readers = [threading.Thread(target=read_progress, daemon=True), threading.Thread(target=read_stderr, daemon=True)]
+    for thread in readers:
+        thread.start()
+    try:
+        try:
+            return_code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            terminate_video_process(job_id)
+            if _job_cancel_requested(job_id, db_factory):
+                raise RenderCancelled("Render cancelled.") from exc
+            raise TransientRenderError("FFmpeg timed out. The worker will retry if attempts remain.") from exc
+        for thread in readers:
+            thread.join(timeout=3)
+        if _job_cancel_requested(job_id, db_factory):
+            raise RenderCancelled("Render cancelled.")
+        if return_code != 0:
+            detail = " ".join(stderr_tail).lower()
+            # These failures can recover on a later attempt; invalid media and filter errors are permanent.
+            if any(marker in detail for marker in ("resource temporarily unavailable", "temporarily unavailable", "device or resource busy")):
+                raise TransientRenderError("FFmpeg encountered a temporary resource error. The worker will retry if attempts remain.")
+            raise RuntimeError("FFmpeg could not render this project. Check the source media and selected track settings.")
+    finally:
+        with _PROCESS_LOCK:
+            if _ACTIVE_PROCESSES.get(job_id) is proc:
+                _ACTIVE_PROCESSES.pop(job_id, None)
+
+
+def _record_job_error(job_id: int, error: Exception, db_factory: sessionmaker[Session]) -> None:
+    db = db_factory()
+    try:
+        job = db.get(VideoJob, job_id)
+        if job is None:
+            return
+        if job.cancel_requested or job.status in ("cancelling", "cancelled") or isinstance(error, RenderCancelled):
+            job.status = "cancelled"
+            job.error_message = "Render cancelled."
+            job.next_retry_at = None
+            job.finished_at = utcnow()
+        elif isinstance(error, TransientRenderError) and job.attempts <= job.max_retries:
+            try:
+                base_seconds = max(1, min(300, int(os.getenv("VIDEO_JOB_RETRY_BASE_SECONDS", "5"))))
+            except ValueError:
+                base_seconds = 5
+            delay = min(300, base_seconds * (2 ** max(0, job.attempts - 1)))
+            job.status = "retry_wait"
+            job.error_message = str(error)[:500]
+            job.next_retry_at = utcnow() + timedelta(seconds=delay)
+            job.finished_at = None
+        else:
+            job.status = "failed"
+            job.error_message = str(error)[:500] or "Video export failed."
+            job.next_retry_at = None
+            job.finished_at = utcnow()
+        job.worker_heartbeat_at = None
+        db.commit()
+    finally:
+        db.close()
+
+
+def _mark_cancelled(job_id: int, db_factory: sessionmaker[Session]) -> None:
+    db = db_factory()
+    try:
+        db.execute(
+            update(VideoJob).where(VideoJob.id == job_id, VideoJob.status.in_(["cancelling", "processing"]))
+            .values(status="cancelled", error_message="Render cancelled.", next_retry_at=None, finished_at=utcnow(), worker_heartbeat_at=None)
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
+def _save_render_output(
+    db: Session, job: VideoJob, output: MediaFile, dest_path: Path,
+    db_factory: sessionmaker[Session],
+) -> bool:
+    db.add(output)
+    db.flush()
+    result = db.execute(
+        update(VideoJob)
+        .where(VideoJob.id == job.id, VideoJob.status == "processing", VideoJob.cancel_requested.is_(False))
+        .values(
+            output_media_id=output.id, status="succeeded", progress_percent=100,
+            error_message="", next_retry_at=None, finished_at=utcnow(),
+            worker_heartbeat_at=None,
+        )
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        dest_path.unlink(missing_ok=True)
+        _mark_cancelled(job.id, db_factory=db_factory)
+        return False
+    db.commit()
+    return True
+
 
 
 def _find_tool(name: str) -> str | None:
@@ -65,6 +285,15 @@ def _has_audio_stream(ffprobe_bin: str | None, path: Path) -> bool:
         shell=False,
     )
     return proc.returncode == 0 and "audio" in proc.stdout
+
+
+def _verify_rendered_video(path: Path, ffprobe_bin: str | None) -> None:
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise RuntimeError("FFmpeg did not create a non-empty output file.")
+    if ffprobe_bin:
+        info = probe_media_file(path, "video")
+        if not info.get("width") or not info.get("duration_sec") or info["duration_sec"] <= 0:
+            raise RuntimeError("The rendered output could not be verified as a playable video.")
 
 
 def build_ffmpeg_args(
@@ -133,9 +362,13 @@ def run_video_job(
     db_factory: sessionmaker[Session] = SessionLocal,
 ) -> None:
     db = db_factory()
+    dest_path: Path | None = None
     try:
         job = db.get(VideoJob, job_id)
         if not job:
+            return
+        if job.cancel_requested or job.status in ("cancelling", "cancelled"):
+            _mark_cancelled(job_id, db_factory)
             return
         job.status = "processing"
         db.commit()
@@ -145,6 +378,7 @@ def run_video_job(
             job.status = "failed"
             job.error_message = "FFmpeg is not installed on the server."
             job.finished_at = utcnow()
+            job.worker_heartbeat_at = None
             db.commit()
             return
 
@@ -163,6 +397,17 @@ def run_video_job(
         ffprobe_bin = find_ffprobe()
         audio_flags = [_has_audio_stream(ffprobe_bin, p) for p in input_paths]
         max_dur = TEMPLATE_DURATION_CAPS.get(job.template, MAX_DURATION_SEC)
+        probed_durations = [probe_media_file(path, "video").get("duration_sec") for path in input_paths]
+        if len(input_paths) == 1:
+            known_duration = end_sec - (start_sec or 0.0) if end_sec is not None else (
+                max(0.0, probed_durations[0] - (start_sec or 0.0)) if probed_durations[0] else None
+            )
+        else:
+            known_duration = sum(probed_durations) if all(probed_durations) else None
+        duration = min(max_dur, known_duration) if known_duration else None
+        job.render_duration_sec = duration
+        job.progress_percent = 0 if duration else None
+        db.commit()
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_out = Path(tmp_dir) / "export.mp4"
@@ -176,18 +421,19 @@ def run_video_job(
                 max_duration=max_dur,
                 has_audio_flags=audio_flags,
             )
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180, shell=False)
-            if proc.returncode != 0 or not tmp_out.is_file():
-                raise RuntimeError("FFmpeg could not process this video.")
+            _run_ffmpeg_job(cmd, job_id, duration_sec=duration, timeout=180, db_factory=db_factory)
+            _verify_rendered_video(tmp_out, ffprobe_bin)
+            if _job_cancel_requested(job_id, db_factory):
+                raise RenderCancelled("Render cancelled.")
 
             dest_dir = media_dir / str(job.user_id)
             dest_dir.mkdir(parents=True, exist_ok=True)
-            stored_name = f"{uuid.uuid4().hex}.mp4"
+            stored_name = f"render-job-{job.id}.mp4"
             dest_path = dest_dir / stored_name
             current_count = db.query(MediaFile).filter(MediaFile.user_id == job.user_id).count()
             if current_count >= 500:
                 raise RuntimeError("Your Media library is full (500 files). Delete some files before exporting.")
-            shutil.move(str(tmp_out), str(dest_path))
+            os.replace(str(tmp_out), str(dest_path))
 
             out_item = MediaFile(
                 user_id=job.user_id,
@@ -199,20 +445,12 @@ def run_video_job(
                 tags=f"edited, {job.aspect_ratio}",
                 suggested_tags="",
             )
-            db.add(out_item)
-            db.flush()
-            job.output_media_id = out_item.id
-            job.status = "succeeded"
-            job.finished_at = utcnow()
-            db.commit()
+            _save_render_output(db, job, out_item, dest_path, db_factory)
     except Exception as exc:
         db.rollback()
-        job = db.get(VideoJob, job_id)
-        if job:
-            job.status = "failed"
-            job.error_message = str(exc)[:500] or "Video export failed."
-            job.finished_at = utcnow()
-            db.commit()
+        if dest_path and dest_path.exists():
+            db.query(MediaFile).filter(MediaFile.stored_name == dest_path.name, MediaFile.user_id == job.user_id).first() or dest_path.unlink(missing_ok=True)
+        _record_job_error(job_id, exc, db_factory)
     finally:
         db.close()
 
@@ -246,6 +484,67 @@ def probe_media_file(path: Path, kind: str) -> dict:
     except Exception:
         pass
     return info
+
+
+def detect_video_scene_timestamps(path: Path, duration_sec: float, *, chunk_seconds: int = 60,
+                                  max_analysis_seconds: int = 600, max_scenes: int = 12) -> list[float]:
+    """Detect likely cuts in bounded FFmpeg chunks; videos over ten minutes are sampled from their first ten minutes."""
+    ffmpeg_bin = find_ffmpeg()
+    if not ffmpeg_bin or not path.is_file() or not duration_sec or duration_sec <= 0:
+        return []
+    scan_duration = min(float(duration_sec), float(max_analysis_seconds))
+    timestamps: list[float] = []
+    for chunk_start in range(0, int(math.ceil(scan_duration)), max(5, int(chunk_seconds))):
+        chunk_duration = min(max(5, int(chunk_seconds)), scan_duration - chunk_start)
+        if chunk_duration <= 0:
+            break
+        try:
+            proc = subprocess.run(
+                [ffmpeg_bin, "-hide_banner", "-ss", f"{chunk_start:.2f}", "-t", f"{chunk_duration:.2f}",
+                 "-i", str(path), "-vf", "select='gt(scene,0.32)',showinfo", "-an", "-f", "null", os.devnull],
+                capture_output=True, text=True, timeout=max(15, chunk_duration), shell=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if proc.returncode == 0:
+            timestamps.extend(
+                min(scan_duration, chunk_start + float(value))
+                for value in re.findall(r"pts_time:([0-9]+(?:\.[0-9]+)?)", proc.stderr or "")
+            )
+        if len(timestamps) >= max_scenes * 3:
+            break
+    timestamps = sorted({round(ts, 2) for ts in timestamps if 0 <= ts < scan_duration})
+    if not timestamps:
+        timestamps = [min(scan_duration - 0.1, max(0.1, scan_duration * fraction)) for fraction in (0.2, 0.5, 0.8)]
+    if max_scenes == 1 and timestamps:
+        timestamps = [timestamps[len(timestamps) // 2]]
+    elif len(timestamps) > max_scenes:
+        positions = [round(i * (len(timestamps) - 1) / (max_scenes - 1)) for i in range(max_scenes)]
+        timestamps = [timestamps[pos] for pos in positions]
+    return timestamps
+
+
+def extract_video_frame_samples(path: Path, duration_sec: float, *, sample_count: int = 9) -> list[dict]:
+    """Extract small JPEGs from detected scenes for opt-in Gemini scene analysis."""
+    ffmpeg_bin = find_ffmpeg()
+    if not ffmpeg_bin or not path.is_file() or not duration_sec or duration_sec <= 0:
+        return []
+    count = max(1, min(12, int(sample_count)))
+    timestamps = detect_video_scene_timestamps(path, duration_sec, max_scenes=count)
+    samples = []
+    for timestamp in timestamps[:count]:
+        try:
+            proc = subprocess.run(
+                [ffmpeg_bin, "-v", "error", "-ss", f"{timestamp:.2f}", "-i", str(path),
+                 "-frames:v", "1", "-vf", "scale=384:-2", "-q:v", "7", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
+                capture_output=True, timeout=12, shell=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        frame = getattr(proc, "stdout", b"") or b""
+        if getattr(proc, "returncode", 1) == 0 and frame[:2] == b"\xff\xd8" and len(frame) <= 500_000:
+            samples.append({"timestamp_sec": round(timestamp, 2), "jpeg_base64": base64.b64encode(frame).decode("ascii")})
+    return samples
 
 
 def extract_audio_mp3(ffmpeg_bin: str, source_path: Path, out_mp3: Path, max_sec: float = 180.0) -> None:
@@ -322,9 +621,13 @@ def render_studio_project(
 ) -> None:
     """Execute a full multi-track studio render job with FFmpeg and save the result to Media Library."""
     db = db_factory()
+    dest_path: Path | None = None
     try:
         job = db.get(VideoJob, job_id)
         if not job:
+            return
+        if job.cancel_requested or job.status in ("cancelling", "cancelled"):
+            _mark_cancelled(job_id, db_factory)
             return
         job.status = "processing"
         db.commit()
@@ -381,6 +684,8 @@ def render_studio_project(
             # 1. Main video / image sequence
             for idx, clip in enumerate(main_clips[:12]):
                 row, path = _resolve_media(int(clip["media_id"]))
+                if row.kind not in ("video", "image"):
+                    raise ValueError("The main video track can use only video and image files.")
                 start = max(0.0, float(clip.get("start_sec") or 0.0))
                 end = float(clip.get("end_sec") or (start + 5.0))
                 dur = max(0.5, min(MAX_DURATION_SEC, end - start))
@@ -429,6 +734,9 @@ def render_studio_project(
                 input_idx += 1
 
             total_timeline_sec = min(MAX_DURATION_SEC, max(0.5, total_timeline_sec))
+            job.render_duration_sec = total_timeline_sec
+            job.progress_percent = 0
+            db.commit()
             filter_parts.append(f"{''.join(concat_nodes)}concat=n={len(main_clips[:12])}:v=1:a=1[vbase][abase]")
             v_cur = "[vbase]"
             a_cur = "[abase]"
@@ -436,6 +744,8 @@ def render_studio_project(
             # 2. Overlay video / image clips
             for idx, ov in enumerate((spec.get("overlay_clips") or [])[:6]):
                 row, path = _resolve_media(int(ov["media_id"]))
+                if row.kind not in ("video", "image"):
+                    raise ValueError("The overlay track can use only video and image files.")
                 t_start = max(0.0, float(ov.get("timeline_start") or 0.0))
                 dur = max(0.5, min(60.0, float(ov.get("duration_sec") or 3.0)))
                 scale_pct = min(1.0, max(0.15, float(ov.get("scale") or 0.35)))
@@ -495,6 +805,9 @@ def render_studio_project(
                 mix_labels = [a_cur]
                 for idx, ac in enumerate(audio_clips):
                     _, apath = _resolve_media(int(ac["media_id"]))
+                    audio_row = media_map[int(ac["media_id"])]
+                    if audio_row.kind != "audio":
+                        raise ValueError("The audio track can use only audio files.")
                     a_start = max(0.0, float(ac.get("start_sec") or 0.0))
                     a_dur = max(0.5, min(MAX_DURATION_SEC, float(ac.get("duration_sec") or total_timeline_sec)))
                     t_delay_ms = int(max(0.0, float(ac.get("timeline_start") or 0.0)) * 1000)
@@ -529,19 +842,19 @@ def render_studio_project(
                 args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", crf, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"])
             args.extend(["-t", f"{total_timeline_sec:.2f}", str(out_file)])
 
-            proc = subprocess.run(args, capture_output=True, text=True, timeout=240, shell=False)
-            if proc.returncode != 0 or not out_file.is_file():
-                err_tail = (proc.stderr or "")[-260:].strip()
-                raise RuntimeError(f"FFmpeg could not render this project. {err_tail}")
+            _run_ffmpeg_job(args, job_id, duration_sec=total_timeline_sec, timeout=240, db_factory=db_factory)
+            _verify_rendered_video(out_file, ffprobe_bin)
+            if _job_cancel_requested(job_id, db_factory):
+                raise RenderCancelled("Render cancelled.")
 
             dest_dir = media_dir / str(job.user_id)
             dest_dir.mkdir(parents=True, exist_ok=True)
-            stored_name = f"{uuid.uuid4().hex}.{fmt}"
+            stored_name = f"render-job-{job.id}.{fmt}"
             dest_path = dest_dir / stored_name
             current_count = db.query(MediaFile).filter(MediaFile.user_id == job.user_id).count()
             if current_count >= 500:
                 raise RuntimeError("Your Media library is full (500 files). Delete some files before exporting.")
-            shutil.move(str(out_file), str(dest_path))
+            os.replace(str(out_file), str(dest_path))
 
             mime = "video/webm" if fmt == "webm" else ("video/quicktime" if fmt == "mov" else "video/mp4")
             out_item = MediaFile(
@@ -554,20 +867,137 @@ def render_studio_project(
                 tags=f"edited, studio, {job.aspect_ratio}",
                 suggested_tags="",
             )
-            db.add(out_item)
-            db.flush()
-            job.output_media_id = out_item.id
-            job.status = "succeeded"
-            job.finished_at = utcnow()
-            db.commit()
+            _save_render_output(db, job, out_item, dest_path, db_factory)
     except Exception as exc:
         db.rollback()
+        if dest_path and dest_path.exists():
+            output_exists = db.query(MediaFile).filter(MediaFile.stored_name == dest_path.name).first()
+            if output_exists is None:
+                dest_path.unlink(missing_ok=True)
+        _record_job_error(job_id, exc, db_factory)
+    finally:
+        db.close()
+
+
+def process_video_job(
+    job_id: int,
+    media_dir: Path,
+    *,
+    db_factory: sessionmaker[Session] = SessionLocal,
+) -> bool:
+    """Atomically claim a persisted render job, then hand it to the FFmpeg runner."""
+    db = db_factory()
+    try:
+        claimed = db.execute(
+            update(VideoJob)
+            .where(
+                VideoJob.id == job_id,
+                VideoJob.status.in_(["queued", "retry_wait"]),
+                (VideoJob.next_retry_at.is_(None) | (VideoJob.next_retry_at <= utcnow())),
+                VideoJob.cancel_requested.is_(False),
+            )
+            .values(status="processing", attempts=VideoJob.attempts + 1, progress_percent=0,
+                    error_message="", worker_heartbeat_at=utcnow())
+        )
+        if claimed.rowcount != 1:
+            db.rollback()
+            return False
         job = db.get(VideoJob, job_id)
-        if job:
-            job.status = "failed"
-            job.error_message = str(exc)[:500] or "Video export failed."
-            job.finished_at = utcnow()
-            db.commit()
+        if job is None:
+            db.rollback()
+            return False
+        spec = json.loads(job.render_spec_json or "{}")
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _record_job_error(job_id, ValueError("Stored render settings were invalid."), db_factory)
+        return False
+    finally:
+        db.close()
+
+    if spec.get("renderer") == "studio":
+        render_studio_project(job_id, media_dir, spec.get("spec") or {}, db_factory=db_factory)
+    else:
+        run_video_job(
+            job_id,
+            media_dir,
+            start_sec=spec.get("start_sec"),
+            end_sec=spec.get("end_sec"),
+            db_factory=db_factory,
+        )
+    return True
+
+
+def process_next_video_job(*, db_factory: sessionmaker[Session] = SessionLocal) -> bool:
+    """Run one queued job; safe for multiple API workers to poll the same database."""
+    recover_stale_video_jobs(db_factory=db_factory)
+    db = db_factory()
+    try:
+        job_id = db.scalar(
+            select(VideoJob.id)
+            .where(
+                VideoJob.status.in_(["queued", "retry_wait"]),
+                (VideoJob.next_retry_at.is_(None) | (VideoJob.next_retry_at <= utcnow())),
+                VideoJob.cancel_requested.is_(False),
+            )
+            .order_by(VideoJob.id)
+            .limit(1)
+        )
+    finally:
+        db.close()
+    if job_id is None:
+        return False
+    from ..routers.media import MEDIA_DIR
+    return process_video_job(job_id, MEDIA_DIR, db_factory=db_factory)
+
+
+def recover_stale_video_jobs(
+    *, db_factory: sessionmaker[Session] = SessionLocal, stale_after_seconds: int = 600,
+) -> int:
+    """Recover only processing leases that stopped renewing; safe while other workers remain active."""
+    db = db_factory()
+    try:
+        cutoff = utcnow() - timedelta(seconds=max(120, stale_after_seconds))
+        stale = or_(
+            VideoJob.worker_heartbeat_at <= cutoff,
+            and_(VideoJob.worker_heartbeat_at.is_(None), VideoJob.created_at <= cutoff),
+        )
+        ids = db.scalars(
+            select(VideoJob.id).where(
+                VideoJob.status.in_(["processing", "cancelling"]), stale,
+            )
+        ).all()
+        recovered = 0
+        now = utcnow()
+        for job_id in ids:
+            job = db.get(VideoJob, job_id)
+            if not job:
+                continue
+            if job.cancel_requested or job.status == "cancelling":
+                values = {
+                    "status": "cancelled", "error_message": "Render cancelled.",
+                    "next_retry_at": None, "finished_at": now,
+                }
+            elif job.attempts <= job.max_retries:
+                values = {
+                    "status": "retry_wait", "error_message": "Render worker stopped renewing its lease; retry scheduled.",
+                    "next_retry_at": now, "finished_at": None,
+                }
+            else:
+                values = {
+                    "status": "failed", "error_message": "Render worker stopped renewing its lease after the retry limit.",
+                    "next_retry_at": None, "finished_at": now,
+                }
+            result = db.execute(
+                update(VideoJob).where(
+                    VideoJob.id == job_id,
+                    VideoJob.status.in_(["processing", "cancelling"]),
+                    stale,
+                ).values(**values, worker_heartbeat_at=None)
+            )
+            recovered += int(result.rowcount == 1)
+        db.commit()
+        return recovered
     finally:
         db.close()
 

@@ -7,11 +7,37 @@ def test_voice_command_never_executes_and_requires_confirmation(session_factory)
     db.add(creator)
     db.commit()
 
-    res = voice_command(ChatIn(message="Pause all automation please"), user=creator)
+    res = voice_command(ChatIn(message="Pause all automation please"), user=creator, db=db)
     assert res.proposed_action is not None
     assert res.proposed_action["action_type"] == "pause_all_autopilot"
     assert res.proposed_action["requires_confirmation"] is True
     db.refresh(creator)
+    assert creator.autopilot_paused is False
+    db.close()
+
+
+def test_gemini_cannot_choose_voice_action_or_parameters(session_factory, monkeypatch):
+    from types import SimpleNamespace
+    from app.models.user import User
+    from app.routers import ai
+    from app.routers.ai import ChatIn
+
+    monkeypatch.setattr(ai, "settings", SimpleNamespace(gemini_api_key="configured"))
+    monkeypatch.setattr(ai.gemini, "check_rate_limit", lambda _user_id: None)
+    monkeypatch.setattr(
+        ai.gemini,
+        "_call",
+        lambda *_args, **_kwargs: '{"reply":"Ready","proposed_action":{"action_type":"pause_all_autopilot","params":{"paused":true}}}',
+    )
+
+    db = session_factory()
+    creator = User(clerk_user_id="gemini_action", name="Creator", role="creator", autopilot_paused=False)
+    db.add(creator)
+    db.commit()
+    result = ai.voice_command(ChatIn(message="Show me how this works"), user=creator, db=db)
+
+    assert result.used_gemini is True
+    assert result.proposed_action is None
     assert creator.autopilot_paused is False
     db.close()
 

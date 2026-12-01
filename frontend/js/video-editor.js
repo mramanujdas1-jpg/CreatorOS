@@ -19,6 +19,7 @@ const RATIO_DIMS = {
   "9:16": [1080, 1920],
   "1:1": [1080, 1080],
   "16:9": [1920, 1080],
+  "4:5": [1080, 1350],
 };
 
 const FILTER_CSS = {
@@ -61,6 +62,7 @@ const state = {
   redoStack: [],
   lastAiPlan: null,
   ffmpegAvailable: true,
+  activeRenderJobId: null,
 };
 
 function uid() {
@@ -940,8 +942,35 @@ function renderJobs(jobs) {
     const main = el("div", "row__main");
     main.append(
       el("p", "row__title", `${job.output_name} (${job.aspect_ratio})`),
-      el("p", "row__meta", `Status: ${job.status}${job.error_message ? ` | ${job.error_message}` : ""}`),
+      el("p", "row__meta", job.status === "retry_wait"
+        ? `Retry scheduled (attempt ${job.attempts}/${job.max_retries + 1}). ${job.error_message || ""}`
+        : `Status: ${job.status}${job.error_message ? ` | ${job.error_message}` : ""}`),
     );
+    if (["queued", "processing", "retry_wait", "cancelling"].includes(job.status)) {
+      const cancel = el("button", "btn btn-secondary studio-btn-xs", job.status === "cancelling" ? "Cancelling…" : "Cancel render");
+      cancel.type = "button";
+      cancel.disabled = job.status === "cancelling";
+      cancel.addEventListener("click", async () => {
+        cancel.disabled = true;
+        try {
+          await api.post(`/api/video/jobs/${job.id}/cancel`, {});
+          renderJobs(await api.get("/api/video/jobs"));
+        } catch (err) {
+          showToast(err.message, "error");
+          cancel.disabled = false;
+        }
+      });
+      main.append(cancel);
+    }
+    if (["queued", "processing", "retry_wait"].includes(job.status)) {
+      const progress = el("progress", "studio-render-progress");
+      progress.max = 100;
+      if (job.progress_percent === null || job.progress_percent === undefined) progress.removeAttribute("value");
+      else progress.value = job.progress_percent;
+      progress.setAttribute("aria-label", job.progress_percent == null ? "Render progress unavailable" : `Render progress ${job.progress_percent}%`);
+      main.append(progress);
+      if (job.progress_percent != null) main.append(el("span", "row__meta", `${job.progress_percent}%`));
+    }
     if (job.status === "succeeded" && job.output_url) {
       const video = el("video", "media-card__preview");
       video.controls = true;
@@ -962,24 +991,40 @@ function renderJobs(jobs) {
 
 async function pollJob(jobId) {
   const statusEl = $("exp-status");
-  for (let i = 0; i < 160; i += 1) {
-    await new Promise((r) => setTimeout(r, 1500));
+  const cancelButton = $("btn-cancel-render");
+  state.activeRenderJobId = jobId;
+  cancelButton.hidden = false;
+  cancelButton.disabled = false;
+  cancelButton.textContent = "Cancel Render";
+  for (let i = 0; i < 240; i += 1) {
+    await new Promise((r) => setTimeout(r, 2500));
     const job = await api.get(`/api/video/jobs/${jobId}`);
-    statusEl.textContent = `Render #${job.id}: ${job.status}...`;
-    if (job.status === "succeeded" || job.status === "failed") {
+    const attempt = `Attempt ${job.attempts}/${job.max_retries + 1}`;
+    statusEl.textContent = job.status === "retry_wait"
+      ? `Render #${job.id}: retry scheduled. ${attempt}. ${job.error_message || ""}`
+      : `Render #${job.id}: ${job.status}${job.progress_percent == null ? "" : ` — ${job.progress_percent}%`}${job.render_duration_sec ? ` of ${job.render_duration_sec.toFixed(1)}s` : " (duration unknown)"}. ${attempt}`;
+    cancelButton.hidden = !job.cancellable;
+    cancelButton.disabled = job.status === "cancelling";
+    cancelButton.textContent = job.status === "cancelling" ? "Cancelling…" : "Cancel Render";
+    if (["succeeded", "failed", "cancelled"].includes(job.status)) {
+      state.activeRenderJobId = null;
       renderJobs(await api.get("/api/video/jobs"));
+      cancelButton.hidden = true;
       if (job.status === "succeeded") {
         statusEl.textContent = "Render complete! Saved to Media Library.";
         showToast("Video exported and saved to Media Library.", "success");
         state.media = await api.get("/api/media");
         renderMediaList();
       } else {
-        statusEl.textContent = job.error_message || "Render failed.";
-        showToast(job.error_message || "Video export failed.", "error");
+        statusEl.textContent = job.status === "cancelled" ? "Render cancelled." : (job.error_message || "Render failed.");
+        showToast(statusEl.textContent, job.status === "cancelled" ? "info" : "error");
       }
       return;
     }
   }
+  state.activeRenderJobId = null;
+  cancelButton.hidden = true;
+  statusEl.textContent = "Render is still running. You can monitor it in Recent Studio Exports.";
 }
 
 export async function initVideoEditor() {
@@ -1268,6 +1313,19 @@ export async function initVideoEditor() {
         el("p", "studio-media-meta", plan.summary),
         el("p", "studio-media-meta", `Clips: ${plan.clips.length} | Audio: ${plan.audio_tracks.length} | Text: ${plan.text_overlays.length} | Subtitles: ${plan.subtitles.length}`),
       );
+      if (plan.scene_analysis_truncated) box.append(el("p", "studio-media-meta", plan.scene_analysis_note));
+      if (plan.scene_analysis?.length) {
+        box.append(el("p", "studio-media-name", "Sampled scene analysis"));
+        plan.scene_analysis.forEach((scene) => {
+          box.append(el("p", "studio-media-meta", `${scene.timestamp_sec.toFixed(1)}s · ${scene.description}${scene.importance_reason ? ` — ${scene.importance_reason}` : ""}`));
+        });
+      }
+      if (plan.highlight_suggestions?.length) {
+        box.append(el("p", "studio-media-name", "Highlight suggestions (review before applying)"));
+        plan.highlight_suggestions.forEach((highlight) => {
+          box.append(el("p", "studio-media-meta", `Media ${highlight.media_id}: ${highlight.start_sec.toFixed(1)}–${highlight.end_sec.toFixed(1)}s · ${highlight.reason}`));
+        });
+      }
       const applyBtn = el("button", "btn btn-primary studio-btn-xs", "Apply Plan to Timeline");
       applyBtn.type = "button";
       applyBtn.addEventListener("click", () => applyAiPlan(plan));
@@ -1367,6 +1425,21 @@ export async function initVideoEditor() {
   });
 
   // Export Modal
+  $("btn-cancel-render").addEventListener("click", async () => {
+    if (!state.activeRenderJobId) return;
+    const button = $("btn-cancel-render");
+    button.disabled = true;
+    button.textContent = "Cancelling…";
+    try {
+      await api.post(`/api/video/jobs/${state.activeRenderJobId}/cancel`, {});
+      $("exp-status").textContent = "Cancellation requested. Waiting for FFmpeg to stop safely…";
+    } catch (err) {
+      showToast(err.message, "error");
+      button.disabled = false;
+      button.textContent = "Cancel Render";
+    }
+  });
+
   $("btn-open-export").addEventListener("click", () => {
     $("exp-ratio").value = state.aspectRatio;
     $("exp-custom-dims").hidden = state.aspectRatio !== "custom";
@@ -1401,11 +1474,11 @@ export async function initVideoEditor() {
         quality: $("exp-quality").value,
         output_format: $("exp-format").value,
         output_name: $("exp-name").value.trim() || "studio-export.mp4",
-        main_clips: state.tracks.main_video,
-        overlay_clips: [...state.tracks.overlay, ...state.tracks.images],
-        audio_clips: state.tracks.audio,
-        text_overlays: state.tracks.text,
-        subtitles: state.tracks.subtitles,
+        main_clips: state.tracks.main_video.map(({ media_id, start_sec, end_sec, speed, volume, mute, rotate, filter_preset, transition }) => ({ media_id, start_sec, end_sec, speed, volume, mute, rotate, filter_preset, transition })),
+        overlay_clips: [...state.tracks.overlay, ...state.tracks.images].map(({ media_id, start_sec, duration_sec, timeline_start, scale, opacity, x_pct, y_pct }) => ({ media_id, start_sec, duration_sec, timeline_start, scale, opacity, x_pct, y_pct })),
+        audio_clips: state.tracks.audio.map(({ media_id, start_sec, duration_sec, timeline_start, mute, volume, fade_in, fade_out }) => ({ media_id, start_sec, duration_sec, timeline_start, mute, volume, fade_in, fade_out })),
+        text_overlays: state.tracks.text.map(({ text, start_sec, end_sec, font_size, color, position }) => ({ text, start_sec, end_sec, font_size, color, position })),
+        subtitles: state.tracks.subtitles.map(({ text, start_sec, end_sec }) => ({ text, start_sec, end_sec })),
       });
       renderJobs(await api.get("/api/video/jobs"));
       await pollJob(job.id);

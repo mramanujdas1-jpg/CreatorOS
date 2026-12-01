@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..database import SessionLocal
@@ -16,6 +16,7 @@ from ..models.video import VideoJob
 from ..integrations.base import PlatformError
 from ..routers import media as media_router
 from ..services.gemini_service import AIError, gemini
+from ..services.rate_limit_service import consume_user_ai_allowance
 from ..services.linkedin_publish_service import publish_linkedin_draft
 from ..services.trend_service import fetch_youtube_trends
 from ..services.video_service import TEMPLATE_DURATION_CAPS, find_ffmpeg, run_video_job
@@ -81,6 +82,9 @@ def prepare_draft_job(
         topic = f"{plan.title}. Clip: {source.original_name} ({source.tags or 'no tags'}).{trend_context}"
 
         try:
+            if not consume_user_ai_allowance(db, user.id):
+                raise AIError("Too many AI requests. Please wait a minute and try again.", 429)
+            gemini.check_rate_limit(user.id)
             draft_data = gemini.generate_draft(
                 topic=topic[:500],
                 platform=plan.platform,
@@ -106,7 +110,12 @@ def prepare_draft_job(
                 output_name=f"{plan.title[:60].strip().replace(' ', '-').lower() or 'auto'}.mp4",
                 template=plan.template,
                 aspect_ratio=aspect,
-                status="queued",
+                # This worker renders synchronously to attach the output to its draft.
+                # Mark it claimed before commit so the global queue worker cannot also render it.
+                status="processing",
+                attempts=1,
+                progress_percent=0,
+                worker_heartbeat_at=utcnow(),
             )
             db.add(vjob)
             db.commit()
@@ -231,8 +240,22 @@ def run_due_reminders(
             )
             continue
 
+        # Claim the local day in the database so separate API workers cannot fire the same reminder twice.
+        claimed = db.execute(
+            update(ReminderPlan)
+            .where(
+                ReminderPlan.id == plan.id,
+                ReminderPlan.enabled.is_(True),
+                or_(ReminderPlan.last_fired_on.is_(None), ReminderPlan.last_fired_on != today),
+            )
+            .values(last_fired_on=today)
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount != 1:
+            continue
+        plan.last_fired_on = today
+
         if mode == "manual":
-            plan.last_fired_on = today
             db.add(AutopilotLog(
                 user_id=plan.user_id,
                 platform=plan.platform,
@@ -243,7 +266,6 @@ def run_due_reminders(
             ))
             continue
 
-        plan.last_fired_on = today
         fired += 1
 
         if not plan.auto_prepare:

@@ -50,4 +50,4 @@ def test_linkedin_manual_contacts_role_and_ownership(client, mint):
 def test_social_accounts_has_no_localstorage_or_fake_preview():
     js = (Path(__file__).resolve().parents[2] / "frontend" / "js" / "social-accounts.js").read_text(encoding="utf-8")
     assert "localStorage" not in js
-    assert "Waiting for Meta approval" in js
+    assert "Not implemented in this phase" in js

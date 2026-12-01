@@ -99,7 +99,10 @@ if (document.body.classList.contains("app")) {
   if (user && document.body.dataset.page === "collaborations") {
     (await import("./collaborations.js")).initCollaborations(user);
   }
-  if (user) {
+  if (user && document.body.dataset.page === "ai-agent") {
+    (await import("./agent-workspace.js")).initAgentWorkspace(user);
+  }
+  if (user && document.body.dataset.page !== "ai-agent") {
     (await import("./ai-assistant.js")).initAIAssistant(user);
   }
 }

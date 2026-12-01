@@ -1,4 +1,4 @@
-"""Video editor endpoints: FFmpeg availability status, background edit jobs, project store, AI planner, and studio render."""
+﻿"""Video editor endpoints: FFmpeg availability status, background edit jobs, project store, AI planner, and studio render."""
 import json
 import tempfile
 from datetime import datetime
@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -17,13 +17,16 @@ from ..models.user import User, utcnow
 from ..models.video import VideoJob, VideoProject
 from ..security.permissions import require_role
 from ..services.gemini_service import AIError, gemini
+from ..services.rate_limit_service import enforce_user_ai_limit
 from ..services.video_service import (
     MAX_DURATION_SEC,
     extract_audio_mp3,
     find_ffmpeg,
+    extract_video_frame_samples,
     probe_media_file,
-    render_studio_project,
-    run_video_job,
+    process_video_job,
+    configured_retry_count,
+    terminate_video_process,
 )
 from . import media as media_router
 
@@ -32,7 +35,7 @@ router = APIRouter(prefix="/api/video", tags=["video"])
 
 class VideoJobIn(BaseModel):
     media_ids: list[int] = Field(min_length=1, max_length=5)
-    aspect_ratio: Literal["9:16", "1:1", "16:9"] = "9:16"
+    aspect_ratio: Literal["9:16", "1:1", "16:9", "4:5"] = "9:16"
     template: Literal["custom", "vertical_30s", "square_15s", "landscape_clean"] = "custom"
     start_sec: float | None = Field(default=None, ge=0, le=3600)
     end_sec: float | None = Field(default=None, gt=0, le=3600)
@@ -58,6 +61,12 @@ class VideoJobOut(BaseModel):
     template: str
     aspect_ratio: str
     status: str
+    progress_percent: int | None
+    render_duration_sec: float | None
+    attempts: int
+    max_retries: int
+    next_retry_at: datetime | None
+    cancellable: bool
     error_message: str
     created_at: datetime
     finished_at: datetime | None
@@ -78,6 +87,12 @@ def _job_out(db: Session, job: VideoJob) -> VideoJobOut:
         template=job.template,
         aspect_ratio=job.aspect_ratio,
         status=job.status,
+        progress_percent=job.progress_percent,
+        render_duration_sec=job.render_duration_sec,
+        attempts=job.attempts,
+        max_retries=job.max_retries,
+        next_retry_at=job.next_retry_at,
+        cancellable=job.status in ("queued", "processing", "retry_wait", "cancelling"),
         error_message=job.error_message,
         created_at=job.created_at,
         finished_at=job.finished_at,
@@ -111,6 +126,43 @@ def get_job(job_id: int, user: User = Depends(require_role("creator")), db: Sess
     return _job_out(db, job)
 
 
+@router.post("/jobs/{job_id}/cancel", response_model=VideoJobOut)
+def cancel_job(job_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    job = db.scalar(select(VideoJob).where(VideoJob.id == job_id, VideoJob.user_id == user.id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Not found.")
+    if job.status in ("queued", "retry_wait"):
+        result = db.execute(
+            update(VideoJob).where(
+                VideoJob.id == job.id, VideoJob.user_id == user.id,
+                VideoJob.status.in_(["queued", "retry_wait"]), VideoJob.cancel_requested.is_(False),
+            ).values(status="cancelled", cancel_requested=True, next_retry_at=None,
+                     error_message="Render cancelled.", finished_at=utcnow())
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="The render changed state before it could be cancelled.")
+        db.commit()
+    elif job.status == "processing":
+        result = db.execute(
+            update(VideoJob).where(
+                VideoJob.id == job.id, VideoJob.user_id == user.id,
+                VideoJob.status == "processing", VideoJob.cancel_requested.is_(False),
+            ).values(status="cancelling", cancel_requested=True)
+        )
+        if result.rowcount != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="The render changed state before it could be cancelled.")
+        db.commit()
+        terminate_video_process(job.id)
+    elif job.status == "cancelling":
+        pass
+    else:
+        raise HTTPException(status_code=409, detail="Only queued, retrying, or running renders can be cancelled.")
+    db.refresh(job)
+    return _job_out(db, job)
+
+
 @router.post("/jobs", response_model=VideoJobOut, status_code=202)
 def create_job(
     data: VideoJobIn,
@@ -127,14 +179,14 @@ def create_job(
 
     user_active = db.scalar(
         select(func.count()).select_from(VideoJob).where(
-            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing"])
+            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing", "retry_wait", "cancelling"])
         )
     )
     if user_active >= 1:
         raise HTTPException(status_code=409, detail="You already have a video export running. Wait for it to finish.")
 
     global_active = db.scalar(
-        select(func.count()).select_from(VideoJob).where(VideoJob.status.in_(["queued", "processing"]))
+        select(func.count()).select_from(VideoJob).where(VideoJob.status.in_(["queued", "processing", "retry_wait", "cancelling"]))
     )
     if global_active >= 2:
         raise HTTPException(status_code=429, detail="The video processor is busy with other exports. Try again shortly.")
@@ -157,6 +209,8 @@ def create_job(
         template=data.template,
         aspect_ratio=data.aspect_ratio,
         status="queued",
+        render_spec_json=json.dumps({"renderer": "simple", "start_sec": data.start_sec, "end_sec": data.end_sec}),
+        max_retries=configured_retry_count(),
     )
     db.add(job)
     db.commit()
@@ -167,14 +221,7 @@ def create_job(
         from sqlalchemy.orm import sessionmaker
         bg_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
 
-    background.add_task(
-        run_video_job,
-        job.id,
-        media_router.MEDIA_DIR,
-        start_sec=data.start_sec,
-        end_sec=data.end_sec,
-        db_factory=bg_factory,
-    )
+    background.add_task(process_video_job, job.id, media_router.MEDIA_DIR, db_factory=bg_factory)
     return _job_out(db, job)
 
 
@@ -182,7 +229,7 @@ def create_job(
 
 class ProjectIn(BaseModel):
     title: str = Field(default="Untitled Project", min_length=1, max_length=150)
-    aspect_ratio: Literal["9:16", "1:1", "16:9", "custom"] = "9:16"
+    aspect_ratio: Literal["9:16", "1:1", "16:9", "4:5", "custom"] = "9:16"
     width: int = Field(default=1080, ge=320, le=1920)
     height: int = Field(default=1920, ge=320, le=1920)
     fps: int = Field(default=30, ge=24, le=60)
@@ -191,7 +238,7 @@ class ProjectIn(BaseModel):
 
 class ProjectPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=150)
-    aspect_ratio: Literal["9:16", "1:1", "16:9", "custom"] | None = None
+    aspect_ratio: Literal["9:16", "1:1", "16:9", "4:5", "custom"] | None = None
     width: int | None = Field(default=None, ge=320, le=1920)
     height: int | None = Field(default=None, ge=320, le=1920)
     fps: int | None = Field(default=None, ge=24, le=60)
@@ -310,7 +357,7 @@ def delete_project(project_id: int, user: User = Depends(require_role("creator")
 
 class AIPlanIn(BaseModel):
     instruction: str = Field(min_length=3, max_length=500)
-    aspect_ratio: Literal["9:16", "1:1", "16:9"] | None = None
+    aspect_ratio: Literal["9:16", "1:1", "16:9", "4:5"] | None = None
     media_ids: list[int] | None = None
 
 
@@ -320,10 +367,15 @@ def generate_ai_edit_plan(data: AIPlanIn, user: User = Depends(require_role("cre
     if data.media_ids:
         query = query.where(MediaFile.id.in_(data.media_ids))
     items = db.scalars(query.order_by(MediaFile.id.desc()).limit(40)).all()
+    if data.media_ids and len({item.id for item in items}) != len(set(data.media_ids)):
+        raise HTTPException(status_code=404, detail="One or more selected media files were not found.")
     if not items:
         raise HTTPException(status_code=400, detail="Upload at least one video, image, or audio file to your Media Library first.")
 
     catalog = []
+    visual_samples = []
+    sampled_video_count = 0
+    analysis_truncated = False
     for item in items:
         path = media_router._path(item)
         probed = probe_media_file(path, item.kind) if path.is_file() else {"duration_sec": None}
@@ -335,18 +387,29 @@ def generate_ai_edit_plan(data: AIPlanIn, user: User = Depends(require_role("cre
             "tags": item.tags,
             "suggested_tags": item.suggested_tags,
         })
+        if item.kind == "video" and sampled_video_count < 3 and probed.get("duration_sec"):
+            for sample in extract_video_frame_samples(path, probed["duration_sec"], sample_count=3):
+                visual_samples.append({"media_id": item.id, **sample})
+            analysis_truncated = analysis_truncated or probed["duration_sec"] > 600
+            sampled_video_count += 1
 
     try:
+        enforce_user_ai_limit(db, user.id)
         gemini.check_rate_limit(user.id)
         plan = gemini.plan_video_edit(
             instruction=data.instruction.strip(),
             media_items=catalog,
             aspect_ratio=data.aspect_ratio,
+            visual_samples=visual_samples,
         )
     except AIError as err:
         raise HTTPException(status_code=err.status_code, detail=str(err))
 
-    return {**plan, "model": settings.gemini_model, "editable": True}
+    return {
+        **plan, "model": settings.gemini_model, "editable": True,
+        "scene_analysis_truncated": analysis_truncated,
+        "scene_analysis_note": "Only the first ten minutes of one or more selected videos were analyzed." if analysis_truncated else "",
+    }
 
 
 ROYALTY_FREE_MOODS = [
@@ -411,7 +474,7 @@ def create_template_edit(
 
     user_active = db.scalar(
         select(func.count()).select_from(VideoJob).where(
-            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing"])
+            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing", "retry_wait", "cancelling"])
         )
     )
     if user_active >= 1:
@@ -442,20 +505,15 @@ def create_template_edit(
         template=data.template,
         aspect_ratio=aspect,
         status="queued",
+        render_spec_json=json.dumps({"renderer": "simple"}),
+        max_retries=configured_retry_count(),
     )
-    db.add(job)
-    db.commit()
-
-    bg_factory = SessionLocal if db.get_bind() is SessionLocal.kw.get("bind") else None
-    if bg_factory is None:
-        from sqlalchemy.orm import sessionmaker
-        bg_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
-
     cap_sec = {"vertical_30s": 30.0, "square_15s": 15.0, "landscape_clean": 60.0}[data.template]
     clean_caption = data.caption_text.strip()
 
+    render_payload = None
     if data.audio_media_id is not None or clean_caption:
-        dims = {"9:16": (1080, 1920), "1:1": (1080, 1080), "16:9": (1920, 1080)}[aspect]
+        dims = {"9:16": (1080, 1920), "1:1": (1080, 1080), "16:9": (1920, 1080), "4:5": (1080, 1350)}[aspect]
         per_clip = max(3.0, round(cap_sec / len(data.media_ids), 2))
         render_payload = {
             "aspect_ratio": aspect,
@@ -480,9 +538,16 @@ def create_template_edit(
             ),
             "subtitles": [],
         }
-        background.add_task(render_studio_project, job.id, media_router.MEDIA_DIR, render_payload, db_factory=bg_factory)
-    else:
-        background.add_task(run_video_job, job.id, media_router.MEDIA_DIR, db_factory=bg_factory)
+        job.render_spec_json = json.dumps({"renderer": "studio", "spec": render_payload})
+
+    db.add(job)
+    db.commit()
+
+    bg_factory = SessionLocal if db.get_bind() is SessionLocal.kw.get("bind") else None
+    if bg_factory is None:
+        from sqlalchemy.orm import sessionmaker
+        bg_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+    background.add_task(process_video_job, job.id, media_router.MEDIA_DIR, db_factory=bg_factory)
 
     return _job_out(db, job)
 
@@ -513,6 +578,7 @@ def generate_subtitles(data: SubtitleGenIn, user: User = Depends(require_role("c
         audio_bytes = mp3_path.read_bytes()
 
     try:
+        enforce_user_ai_limit(db, user.id)
         gemini.check_rate_limit(user.id)
         subtitles = gemini.transcribe_audio_subtitles(
             audio_bytes=audio_bytes,
@@ -527,19 +593,87 @@ def generate_subtitles(data: SubtitleGenIn, user: User = Depends(require_role("c
 
 # ---- Full Multi-Track Studio Render ----
 
+class _RenderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    media_id: int = Field(ge=1)
+    start_sec: float = Field(default=0, ge=0, le=MAX_DURATION_SEC)
+    duration_sec: float | None = Field(default=None, gt=0, le=MAX_DURATION_SEC)
+    timeline_start: float = Field(default=0, ge=0, le=MAX_DURATION_SEC)
+    mute: bool = False
+
+
+class MainClipIn(_RenderInput):
+    end_sec: float = Field(default=5, gt=0, le=MAX_DURATION_SEC)
+    speed: float = Field(default=1, ge=0.5, le=2)
+    volume: float = Field(default=1, ge=0, le=2)
+    rotate: Literal[0, 90, 180, 270] = 0
+    filter_preset: Literal["none", "warm", "cool", "bw", "vivid"] = "none"
+    transition: Literal["none", "fade"] = "none"
+
+    @model_validator(mode="after")
+    def valid_trim(self):
+        if self.end_sec <= self.start_sec:
+            raise ValueError("Clip end must be later than its start.")
+        return self
+
+
+class OverlayClipIn(_RenderInput):
+    duration_sec: float = Field(default=3, gt=0, le=60)
+    scale: float = Field(default=0.35, ge=0.15, le=1)
+    opacity: float = Field(default=1, ge=0.1, le=1)
+    x_pct: float = Field(default=0.6, ge=0, le=1)
+    y_pct: float = Field(default=0.1, ge=0, le=1)
+
+
+class AudioClipIn(_RenderInput):
+    duration_sec: float = Field(default=30, gt=0, le=MAX_DURATION_SEC)
+    volume: float = Field(default=0.4, ge=0, le=2)
+    fade_in: float = Field(default=0, ge=0, le=10)
+    fade_out: float = Field(default=0, ge=0, le=10)
+
+
+class TextOverlayIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    text: str = Field(min_length=1, max_length=120)
+    start_sec: float = Field(default=0, ge=0, le=MAX_DURATION_SEC)
+    end_sec: float = Field(default=3, gt=0, le=MAX_DURATION_SEC)
+    font_size: int = Field(default=42, ge=18, le=96)
+    color: str = Field(default="#FFFFFF", pattern=r"^#[0-9A-Fa-f]{6}$")
+    position: Literal["top", "center", "bottom"] = "top"
+
+    @model_validator(mode="after")
+    def valid_timing(self):
+        if self.end_sec <= self.start_sec:
+            raise ValueError("Overlay end must be later than its start.")
+        return self
+
+
+class SubtitleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    text: str = Field(min_length=1, max_length=160)
+    start_sec: float = Field(ge=0, le=MAX_DURATION_SEC)
+    end_sec: float = Field(gt=0, le=MAX_DURATION_SEC)
+
+    @model_validator(mode="after")
+    def valid_timing(self):
+        if self.end_sec <= self.start_sec:
+            raise ValueError("Subtitle end must be later than its start.")
+        return self
+
 class StudioRenderIn(BaseModel):
-    aspect_ratio: Literal["9:16", "1:1", "16:9", "custom"] = "9:16"
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    aspect_ratio: Literal["9:16", "1:1", "16:9", "4:5", "custom"] = "9:16"
     width: int = Field(default=1080, ge=320, le=1920)
     height: int = Field(default=1920, ge=320, le=1920)
     fps: int = Field(default=30, ge=24, le=60)
     quality: Literal["high", "balanced", "compact"] = "balanced"
     output_format: Literal["mp4", "mov", "webm"] = "mp4"
     output_name: str = Field(default="studio-export.mp4", min_length=1, max_length=120)
-    main_clips: list[dict] = Field(min_length=1, max_length=12)
-    overlay_clips: list[dict] = Field(default_factory=list, max_length=6)
-    audio_clips: list[dict] = Field(default_factory=list, max_length=4)
-    text_overlays: list[dict] = Field(default_factory=list, max_length=12)
-    subtitles: list[dict] = Field(default_factory=list, max_length=80)
+    main_clips: list[MainClipIn] = Field(min_length=1, max_length=12)
+    overlay_clips: list[OverlayClipIn] = Field(default_factory=list, max_length=6)
+    audio_clips: list[AudioClipIn] = Field(default_factory=list, max_length=4)
+    text_overlays: list[TextOverlayIn] = Field(default_factory=list, max_length=12)
+    subtitles: list[SubtitleIn] = Field(default_factory=list, max_length=80)
 
 
 @router.post("/render", response_model=VideoJobOut, status_code=202)
@@ -554,14 +688,14 @@ def render_studio(
 
     user_active = db.scalar(
         select(func.count()).select_from(VideoJob).where(
-            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing"])
+            VideoJob.user_id == user.id, VideoJob.status.in_(["queued", "processing", "retry_wait", "cancelling"])
         )
     )
     if user_active >= 1:
         raise HTTPException(status_code=409, detail="You already have a video export running. Wait for it to finish.")
 
     global_active = db.scalar(
-        select(func.count()).select_from(VideoJob).where(VideoJob.status.in_(["queued", "processing"]))
+        select(func.count()).select_from(VideoJob).where(VideoJob.status.in_(["queued", "processing", "retry_wait", "cancelling"]))
     )
     if global_active >= 2:
         raise HTTPException(status_code=429, detail="The video processor is busy with other exports. Try again shortly.")
@@ -570,15 +704,22 @@ def render_studio(
     if media_count >= media_router.MAX_FILES:
         raise HTTPException(status_code=409, detail=f"The Media library is full ({media_router.MAX_FILES} files). Delete some files first.")
 
-    ids = [int(c["media_id"]) for c in data.main_clips if "media_id" in c]
-    ids += [int(c["media_id"]) for c in data.overlay_clips if "media_id" in c]
-    ids += [int(c["media_id"]) for c in data.audio_clips if "media_id" in c]
+    ids = [clip.media_id for clip in data.main_clips]
+    ids += [clip.media_id for clip in data.overlay_clips]
+    ids += [clip.media_id for clip in data.audio_clips]
     if not ids:
         raise HTTPException(status_code=422, detail="At least one valid media clip is required.")
 
     rows = db.scalars(select(MediaFile).where(MediaFile.id.in_(set(ids)), MediaFile.user_id == user.id)).all()
     if len(rows) != len(set(ids)):
         raise HTTPException(status_code=404, detail="One or more selected media files were not found.")
+    media_by_id = {item.id: item for item in rows}
+    if any(media_by_id[c.media_id].kind not in ("video", "image") for c in data.main_clips):
+        raise HTTPException(status_code=400, detail="The main track accepts only video and image files.")
+    if any(media_by_id[c.media_id].kind not in ("video", "image") for c in data.overlay_clips):
+        raise HTTPException(status_code=400, detail="The overlay track accepts only video and image files.")
+    if any(media_by_id[c.media_id].kind != "audio" for c in data.audio_clips):
+        raise HTTPException(status_code=400, detail="The audio track accepts only audio files.")
 
     clean_name = data.output_name.strip().replace("\\", "/").split("/")[-1] or "studio-export"
     ext = f".{data.output_format}"
@@ -594,6 +735,8 @@ def render_studio(
         template="studio",
         aspect_ratio=data.aspect_ratio,
         status="queued",
+        render_spec_json=json.dumps({"renderer": "studio", "spec": data.model_dump()}),
+        max_retries=configured_retry_count(),
     )
     db.add(job)
     db.commit()
@@ -603,11 +746,5 @@ def render_studio(
         from sqlalchemy.orm import sessionmaker
         bg_factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
 
-    background.add_task(
-        render_studio_project,
-        job.id,
-        media_router.MEDIA_DIR,
-        data.model_dump(),
-        db_factory=bg_factory,
-    )
+    background.add_task(process_video_job, job.id, media_router.MEDIA_DIR, db_factory=bg_factory)
     return _job_out(db, job)

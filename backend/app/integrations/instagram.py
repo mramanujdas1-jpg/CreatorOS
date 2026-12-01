@@ -70,7 +70,8 @@ class InstagramAdapter(PlatformAdapter):
                 expires_in = longer.get("expires_in", expires_in)
         except PlatformError:
             pass
-        return TokenSet(token, None, expires_in, f"config_id:{settings.instagram_login_config_id}")
+        # A Meta login configuration ID is not a granted permission; preserve scopes only if the provider returns them.
+        return TokenSet(token, None, expires_in, str(first.get("scope") or ""))
 
     def _find_ig_account(self, access_token: str) -> dict:
         """Returns {'id': ..., 'username': ...} for the Instagram professional account the person shared."""
@@ -79,7 +80,9 @@ class InstagramAdapter(PlatformAdapter):
                 "GET",
                 f"{self._graph()}/me/assigned_instagram_accounts",
                 "Reading your shared Instagram accounts",
-                params={"fields": "id,username", "access_token": access_token},
+                retryable=True,
+                headers={"Authorization": f"Bearer {access_token}"},
+                params={"fields": "id,username"},
             )
             for ig in shared.get("data", []):
                 if ig.get("id"):
@@ -91,7 +94,9 @@ class InstagramAdapter(PlatformAdapter):
             "GET",
             f"{self._graph()}/me/accounts",
             "Reading your linked Instagram Business account",
-            params={"fields": "id,name,instagram_business_account{id,username}", "access_token": access_token},
+            retryable=True,
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"fields": "id,name,instagram_business_account{id,username}"},
         )
         for page in data.get("data", []):
             ig = page.get("instagram_business_account")
@@ -105,25 +110,31 @@ class InstagramAdapter(PlatformAdapter):
         return AccountInfo(str(ig["id"]), f"@{username}" if username else "Instagram account")
 
     def revoke(self, token: str) -> None:
-        self.http.delete(f"{self._graph()}/me/permissions", params={"access_token": token})
+        self.http.delete(f"{self._graph()}/me/permissions", headers={"Authorization": f"Bearer {token}"})
 
-    def overview(self, access_token: str) -> dict:
+    def overview(self, access_token: str, cursor: str | None = None) -> dict:
+        if cursor and len(cursor) > 256:
+            raise PlatformError("Instagram returned an invalid page cursor. Refresh the workspace.", "invalid_cursor")
         ig = self._find_ig_account(access_token)
         details = self._request(
             "GET",
             f"{self._graph()}/{ig['id']}",
             "Reading your Instagram profile",
-            params={"fields": "id,username,name,followers_count,follows_count,media_count", "access_token": access_token},
+            retryable=True,
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"fields": "id,username,name,followers_count,follows_count,media_count"},
         )
         media = self._request(
             "GET",
             f"{self._graph()}/{ig['id']}/media",
             "Reading your Instagram posts",
+            retryable=True,
             params={
                 "fields": "id,caption,media_type,permalink,timestamp,like_count,comments_count",
                 "limit": 10,
-                "access_token": access_token,
+                **({"after": cursor} if cursor else {}),
             },
+            headers={"Authorization": f"Bearer {access_token}"},
         )
         return {
             "profile": {
@@ -145,4 +156,6 @@ class InstagramAdapter(PlatformAdapter):
                 }
                 for m in media.get("data", [])
             ],
+            "next_cursor": (media.get("paging") or {}).get("cursors", {}).get("after")
+            if (media.get("paging") or {}).get("next") else None,
         }

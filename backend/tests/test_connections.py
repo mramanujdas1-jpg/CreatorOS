@@ -8,7 +8,7 @@ import pytest
 
 from app.integrations.base import PlatformError
 from app.integrations.registry import ADAPTERS
-from app.models.social import OAuthState, SocialConnection
+from app.models.social import OAuthState, SocialConnection, SocialContent
 from app.models.user import utcnow
 from conftest import auth
 
@@ -77,7 +77,7 @@ def callback(client, state, code="CODE", platform="youtube"):
 def test_list_requires_login_and_hides_secrets(client, mint):
     assert client.get("/api/connections").status_code == 401
     items = client.get("/api/connections", headers=signed_in(client, mint)).json()
-    assert [i["platform"] for i in items] == ["youtube", "instagram", "facebook", "linkedin"]
+    assert [i["platform"] for i in items] == ["youtube", "instagram", "facebook", "linkedin", "tiktok"]
     assert all(i["configured"] and not i["connected"] for i in items)
     assert "token" not in str(items).lower()
 
@@ -253,6 +253,119 @@ def test_facebook_flow_and_revoke():
         adapter.http = original
 
 
+def test_tiktok_oauth_profile_videos_pagination_refresh_and_revoke(client, mint, session_factory, monkeypatch):
+    from urllib.parse import parse_qs
+    from app.services import connection_service
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.url.path == "/v2/oauth/token/":
+            form = parse_qs(request.content.decode())
+            assert "client_secret" in form and "client_secret" not in request.url.query.decode()
+            if form.get("grant_type") == ["refresh_token"]:
+                return httpx.Response(200, json={"access_token": "TT-AT-2", "refresh_token": "TT-RT-2",
+                                                  "expires_in": 7200, "refresh_expires_in": 15552000,
+                                                  "open_id": "tt-user", "scope": "user.info.basic,video.list"})
+            assert form.get("grant_type") == ["authorization_code"]
+            return httpx.Response(200, json={"access_token": "TT-AT-1", "refresh_token": "TT-RT-1",
+                                              "expires_in": 7200, "refresh_expires_in": 15552000,
+                                              "open_id": "tt-user", "scope": "user.info.basic,video.list"})
+        if request.url.path == "/v2/user/info/":
+            assert request.headers["authorization"] in ("Bearer TT-AT-1", "Bearer TT-AT-2")
+            return httpx.Response(200, json={"data": {"user": {"open_id": "tt-user", "display_name": "Asha",
+                                                                   "profile_deep_link": "https://www.tiktok.com/@asha"}},
+                                              "error": {"code": "ok", "message": ""}})
+        if request.url.path == "/v2/video/list/":
+            assert "view_count" in request.url.params["fields"]
+            cursor = request.read().decode()
+            if '"cursor":1234' in cursor:
+                return httpx.Response(200, json={"data": {"videos": [{"id": "v2", "title": "Second", "view_count": 5}],
+                                                  "cursor": 4321, "has_more": False}, "error": {"code": "ok"}})
+            return httpx.Response(200, json={"data": {"videos": [{"id": "v1", "title": "First", "create_time": 1793520000,
+                                                                       "view_count": 12, "like_count": 2}],
+                                              "cursor": 1234, "has_more": True}, "error": {"code": "ok"}})
+        if request.url.path == "/v2/oauth/revoke/":
+            assert "token=TT-AT-2" in request.content.decode() and "TT-RT-2" not in request.content.decode()
+            return httpx.Response(200, json={})
+        return httpx.Response(404, json={})
+
+    adapter = ADAPTERS["tiktok"]
+    original, adapter.http = adapter.http, httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(connection_service, "redirect_uri", lambda _platform: "https://api.test.example/api/connections/tiktok/callback")
+    try:
+        headers = signed_in(client, mint, "tiktok_user")
+        url, query = begin(client, headers, platform="tiktok")
+        assert url.startswith("https://www.tiktok.com/v2/auth/authorize/")
+        assert query["scope"] == ["user.info.basic,video.list"]
+        assert query["state"]
+        response = callback(client, query["state"][0], platform="tiktok")
+        assert response.status_code == 307 and response.headers["location"] == f"{FRONTEND}?connected=tiktok"
+        with session_factory() as db:
+            connection = db.query(SocialConnection).filter_by(platform="tiktok").one()
+            assert connection.account_id == "tt-user"
+            assert connection.refresh_expires_at is not None
+            assert "TT-AT-1" not in connection.access_token_enc and "TT-RT-1" not in connection.refresh_token_enc
+
+        first = client.get("/api/connections/tiktok/overview", headers=headers)
+        assert first.status_code == 200
+        assert first.json()["videos"][0]["views"] == 12
+        assert first.json()["next_cursor"] == "1234"
+        second = client.get("/api/connections/tiktok/overview?cursor=1234", headers=headers)
+        assert second.status_code == 200 and second.json()["videos"][0]["id"] == "v2"
+        cached = client.get("/api/connections/tiktok/content", headers=headers)
+        assert cached.status_code == 200 and len(cached.json()["items"]) == 2
+        cached_by_id = {item["id"]: item for item in cached.json()["items"]}
+        assert cached_by_id["v2"]["metrics"] == {"views": 5}
+        assert client.get("/api/connections/tiktok/content", headers=signed_in(client, mint, "tiktok_other")).status_code == 404
+
+        with session_factory() as db:
+            connection = db.query(SocialConnection).filter_by(platform="tiktok").one()
+            connection.expires_at = utcnow() - timedelta(minutes=5)
+            db.commit()
+        refreshed = client.get("/api/connections/tiktok/overview", headers=headers)
+        assert refreshed.status_code == 200
+        assert any(r.url.path == "/v2/oauth/token/" and "grant_type=refresh_token" in r.content.decode() for r in calls)
+        with session_factory() as db:
+            connection = db.query(SocialConnection).filter_by(platform="tiktok").one()
+            assert "TT-RT-2" not in connection.refresh_token_enc
+            assert connection.refresh_expires_at is not None
+        assert client.delete("/api/connections/tiktok", headers=headers).status_code == 204
+        with session_factory() as db:
+            assert db.query(SocialConnection).filter_by(platform="tiktok").count() == 0
+            assert db.query(SocialContent).filter_by(platform="tiktok").count() == 0
+    finally:
+        adapter.http = original
+
+
+def test_tiktok_requires_https_callback_and_scoped_limited_get_retries(client, mint, session_factory, monkeypatch):
+    from app.services import connection_service
+    adapter = ADAPTERS["tiktok"]
+    monkeypatch.setattr(connection_service, "redirect_uri", lambda _platform: "http://localhost/callback")
+    headers = signed_in(client, mint, "tiktok_https")
+    denied = client.post("/api/connections/tiktok/start", headers=headers)
+    assert denied.status_code == 503 and "HTTPS" in denied.json()["detail"]
+    with session_factory() as db:
+        assert db.query(OAuthState).filter_by(platform="tiktok").count() == 0
+
+    calls = {"count": 0}
+    original_http, original_sleep = adapter.http, adapter._sleep
+    def handler(_request):
+        calls["count"] += 1
+        if calls["count"] < 3:
+            return httpx.Response(429, json={"error": {"code": "rate_limit_exceeded"}})
+        return httpx.Response(200, json={"data": {"user": {"open_id": "tt"}}, "error": {"code": "ok"}})
+    adapter.http = httpx.Client(transport=httpx.MockTransport(handler))
+    adapter._sleep = lambda _seconds: None
+    try:
+        assert adapter._request("GET", "https://open.tiktokapis.com/test", "test read", retryable=True)["data"]["user"]["open_id"] == "tt"
+        assert calls["count"] == 3
+    finally:
+        adapter.http = original_http
+        adapter._sleep = original_sleep
+
+
 def test_platform_errors_do_not_leak_secrets():
     adapter = ADAPTERS["youtube"]
     original = adapter.http
@@ -318,7 +431,7 @@ def test_linkedin_expired_token_without_refresh_raises_expired(client, mint, ses
             conn.expires_at = utcnow() - timedelta(minutes=5)
             db.commit()
         res = client.get("/api/connections/linkedin/overview", headers=h)
-        assert res.status_code == 502
+        assert res.status_code == 401
         assert "expired" in res.json()["detail"].lower()
     finally:
         adapter.http = original

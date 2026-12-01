@@ -10,7 +10,14 @@ const ERRORS = {
   invalid_state: "That sign-in link was not valid. Please try again.",
   expired_state: "That sign-in link expired. Please try again.",
   no_channel: "That Google account has no YouTube channel.",
+  no_account: "The platform did not return an eligible account.",
   expired: "The connection expired. Please connect again.",
+  missing_scope: "The connection is missing a permission. Reconnect after the platform grants it.",
+  https_required: "TikTok connections require the configured HTTPS callback address.",
+  rate_limited: "This platform is rate limiting requests. Try again shortly.",
+  temporary_error: "The platform is temporarily unavailable. Try again shortly.",
+  server_not_ready: "The server is not fully set up for connections yet.",
+  not_configured: "This platform is not set up on the server yet.",
   server_not_ready: "The server is not fully set up for connections yet.",
   provider_error: "The platform returned an error. Please try again.",
   server_error: "Something went wrong on our server while connecting. Please try again.",
@@ -24,7 +31,17 @@ function el(tag, className, text) {
 }
 
 const fmt = (value) => (value === null || value === undefined ? "Not available" : Number(value).toLocaleString());
-const date = (iso) => (iso ? new Date(iso).toLocaleDateString([], { dateStyle: "medium" }) : "Date not available");
+const dateValue = (value) => {
+  if (value === null || value === undefined || value === "") return null;
+  const normalized = typeof value === "number" && value < 1e12 ? value * 1000 : value;
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+const date = (value) => dateValue(value)?.toLocaleDateString([], { dateStyle: "medium" }) || "Date not available";
+const dateTime = (value) => dateValue(value)?.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) || "Not synced yet";
+
+let activeWorkspace = null;
+let activeWorkspaceData = null;
 
 function button(label, handler, primary = false) {
   const node = el("button", `btn ${primary ? "btn-primary" : "btn-secondary"} btn-sm`, label);
@@ -225,7 +242,6 @@ function renderOverview(platform, label, data) {
     }
     actionsGrid.append(
       quickActionLink("Content Drafts & Scheduling Queue", "Manage YouTube drafts & approvals", "/pages/automation.html?platform=youtube"),
-      quickActionLink("YouTube Analytics", "Channel performance & regional trends", "/pages/analytics.html"),
       quickActionLink("YouTube Script & Title AI", "Draft titles, hooks & scripts", "/pages/content-studio.html?platform=youtube")
     );
     body.append(
@@ -238,7 +254,7 @@ function renderOverview(platform, label, data) {
     );
     (data?.videos || []).forEach((video) => {
       const row = el("li", "row"), main = el("div", "row__main");
-      const meta = `${date(video.published_at)} | Views ${fmt(video.views)} | Likes ${fmt(video.likes)} | Comments ${fmt(video.comments)}`;
+      const meta = `${date(video.published_at)} | Views ${fmt(video.views)} | Likes ${fmt(video.likes)} | Comments ${fmt(video.comments)}${video.shares == null ? "" : ` | Shares ${fmt(video.shares)}`}`;
       main.append(el("p", "row__title", video.title), el("p", "row__meta", meta));
       if (video.thumbnail) { const img = el("img", "thumb"); img.src = video.thumbnail; img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer"; row.append(img); }
       row.append(main);
@@ -253,7 +269,7 @@ function renderOverview(platform, label, data) {
       stats,
       noticeRow(
         "Comments, DMs & Story Replies",
-        "Waiting for Meta approval. Once Meta App Review grants messaging and comment permissions, they will appear here."
+        "Not implemented in this phase. This connection currently shows only the professional profile and media available through its Meta configuration."
       )
     );
     (data?.media || []).forEach((post) => {
@@ -270,7 +286,7 @@ function renderOverview(platform, label, data) {
     body.append(
       noticeRow(
         "Page Insights & Publishing",
-        "Waiting for Meta approval (pages_read_engagement and pages_manage_posts). Currently showing Pages you manage."
+        "Not implemented in this phase. This connection currently discovers Pages only; Page insights and publishing are not available."
       )
     );
     ((data?.pages && data.pages.length) ? data.pages : [null]).forEach((page) => {
@@ -280,14 +296,96 @@ function renderOverview(platform, label, data) {
       list.append(row);
     });
     body.append(list);
+  } else if (platform === "tiktok") {
+    if (data?.profile) {
+      let identity = data.profile.url ? el("a", "row__title", data.profile.name || "TikTok account") : el("p", "row__title", data.profile.name || "TikTok account");
+      if (identity instanceof HTMLAnchorElement) {
+        try {
+          const parsed = new URL(data.profile.url);
+          if (parsed.protocol === "https:" && parsed.hostname === "www.tiktok.com") {
+            identity.href = parsed.href;
+            identity.target = "_blank";
+            identity.rel = "noopener noreferrer";
+          } else {
+            identity = el("p", "row__title", data.profile.name || "TikTok account");
+          }
+        } catch { identity = el("p", "row__title", data.profile.name || "TikTok account"); }
+      }
+      const profile = el("div", "row");
+      if (data.profile.avatar) {
+        try {
+          const imageUrl = new URL(data.profile.avatar);
+          if (imageUrl.protocol === "https:") {
+            const img = el("img", "thumb"); img.src = imageUrl.href; img.alt = ""; img.referrerPolicy = "no-referrer"; profile.append(img);
+          }
+        } catch { /* TikTok profile image unavailable. */ }
+      }
+      profile.append(identity, el("p", "row__meta", "TikTok Display API profile"));
+      body.append(profile);
+    }
+    (data?.videos || []).forEach((video) => {
+      const row = el("li", "row"), main = el("div", "row__main");
+      const meta = `${date(video.published_at)} | Views ${fmt(video.views)} | Likes ${fmt(video.likes)} | Comments ${fmt(video.comments)}${video.shares == null ? "" : ` | Shares ${fmt(video.shares)}`}`;
+      main.append(el("p", "row__title", video.title || "TikTok video"), el("p", "row__meta", meta));
+      if (video.thumbnail) {
+        try {
+          const url = new URL(video.thumbnail);
+          if (url.protocol === "https:" && (url.hostname.endsWith(".tiktokcdn.com") || url.hostname.endsWith(".tiktokcdn-us.com"))) {
+            const img = el("img", "thumb"); img.src = url.href; img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer"; row.append(img);
+          }
+        } catch { /* Expired or unavailable cover URL. */ }
+      }
+      if (video.link) {
+        try {
+          const url = new URL(video.link);
+          if (url.protocol === "https:" && url.hostname.endsWith("tiktok.com")) {
+            const link = el("a", "row__meta", "Open video on TikTok"); link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer"; main.append(link);
+          }
+        } catch { /* Invalid provider URL. */ }
+      }
+      row.append(main); list.append(row);
+    });
+    if (list.children.length) body.append(list);
+  }
+
+  if (data?.sync) body.append(noticeRow("Last successful sync", `${dateTime(data.sync.last_successful_sync_at)} · ${data.sync.persisted_items} content item(s) saved`));
+  if (data?.stale_cached) body.append(noticeRow("Showing saved data", "The platform could not be reached. These items are from your last successful sync."));
+  if (data?.next_cursor && activeWorkspace) {
+    body.append(button("Load more", () => openWorkspace(activeWorkspace, data.next_cursor), true));
+  }
+  if (!((data?.videos || []).length || (data?.media || []).length || (data?.pages || []).length) && platform !== "linkedin") {
+    body.append(noticeRow("No content returned", "The authorized platform did not return content for this account or permission set."));
   }
 
   panel.hidden = false;
   panel.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-async function openWorkspace(item) {
-  const data = await api.get(`/api/connections/${item.platform}/overview`);
+async function openWorkspace(item, cursor = null) {
+  const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  let data;
+  try {
+    data = await api.get(`/api/connections/${item.platform}/overview${suffix}`);
+  } catch (liveError) {
+    if (cursor) throw liveError;
+    const cached = await api.get(`/api/connections/${item.platform}/content`).catch(() => null);
+    if (!cached?.items?.length) throw liveError;
+    const items = cached.items.map((row) => ({ ...row, ...(row.metrics || {}), published_at: row.published_at }));
+    data = {
+      profile: { name: cached.account_name },
+      ...(item.platform === "instagram" ? { media: items } : item.platform === "facebook" ? { pages: [] } : { videos: items }),
+      stale_cached: true,
+      sync: { last_successful_sync_at: cached.last_synced_at, persisted_items: cached.items.length },
+    };
+    showToast("Showing the last saved snapshot because the platform could not be reached.", "info");
+  }
+  if (cursor && activeWorkspaceData) {
+    for (const key of ["videos", "media", "pages"]) {
+      if (Array.isArray(data[key])) data[key] = [...(activeWorkspaceData[key] || []), ...data[key]];
+    }
+  }
+  activeWorkspace = item;
+  activeWorkspaceData = data;
   renderOverview(item.platform, item.label, data);
 }
 
@@ -312,9 +410,21 @@ async function load() {
     if (!item.configured) {
       status.textContent = "Not set up on the server yet";
     } else if (item.connected) {
-      status.textContent = `Connected as ${item.account_name}`;
+      status.textContent = `Connected as ${item.account_name || "account"}`;
+      const detail = [];
+      if (item.last_synced_at) detail.push(`Last synced ${dateTime(item.last_synced_at)}`);
+      if (item.expires_at) detail.push(item.needs_reconnect ? "Access expired; reconnect required" : `Token expiry ${dateTime(item.expires_at)}`);
+      if (item.scopes) detail.push(`Permissions: ${item.scopes}`);
+      else detail.push("Provider did not report permission details");
+      if (item.available?.length) detail.push(`Available: ${item.available.join(", ")}`);
+      if (item.last_sync_error) detail.push(`Last sync issue: ${item.last_sync_error}`);
+      if (detail.length) status.textContent += ` · ${detail.join(" · ")}`;
       actions.append(
         button("Open Workspace", () => openWorkspace(item), true),
+        button("Reconnect", async () => {
+          const { authorize_url } = await api.post(`/api/connections/${item.platform}/start`);
+          window.location.assign(authorize_url);
+        }),
         button("Disconnect", async () => {
           if (!window.confirm(`Disconnect ${item.label}? CreatorOS will delete its saved access.`)) return;
           await api.delete(`/api/connections/${item.platform}`);
@@ -332,6 +442,8 @@ async function load() {
         }, true)
       );
     }
+    const notes = item.notes || [];
+    if (notes.length) status.title = notes.join(" ");
   });
 
   const requested = new URLSearchParams(window.location.search).get("platform");

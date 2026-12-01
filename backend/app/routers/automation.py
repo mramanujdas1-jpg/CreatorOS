@@ -1,4 +1,5 @@
 """Reminder plans, notifications and the approval queue. Every query is limited to the signed-in user."""
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..integrations.base import PlatformError
-from ..models.automation import AutomationRule, AutopilotLog, AutopilotSetting, ContentDraft, Notification, ReminderPlan
+from ..models.automation import AutomationRule, AutopilotLog, AutopilotSetting, ContentDraft, ContentDraftVersion, Notification, ReminderPlan
 from ..models.media import MediaFile
 from ..models.user import User, utcnow
 from ..schemas.automation import (
@@ -30,6 +31,30 @@ from . import media as media_router
 
 router = APIRouter(prefix="/api", tags=["automation"])
 MAX_PLANS = 10
+
+
+class DraftVersionOut(BaseModel):
+    id: int
+    version_number: int
+    title: str
+    caption: str
+    hashtags: str
+    article_url: str
+    saved_at: datetime
+
+
+def _save_draft_version(db: Session, draft: ContentDraft) -> ContentDraftVersion:
+    latest = db.scalar(select(ContentDraftVersion.version_number).where(
+        ContentDraftVersion.draft_id == draft.id,
+        ContentDraftVersion.user_id == draft.user_id,
+    ).order_by(ContentDraftVersion.version_number.desc()).limit(1)) or 0
+    version = ContentDraftVersion(
+        draft_id=draft.id, user_id=draft.user_id, version_number=latest + 1,
+        title=draft.title, caption=draft.caption or "", hashtags=draft.hashtags or "",
+        article_url=draft.article_url or "",
+    )
+    db.add(version)
+    return version
 
 
 def _own_plan(db: Session, user: User, plan_id: int) -> ReminderPlan:
@@ -109,13 +134,13 @@ def delete_plan(plan_id: int, user: User = Depends(require_role("creator")), db:
 
 
 @router.get("/notifications", response_model=list[NotificationOut])
-def list_notifications(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+def list_notifications(user: User = Depends(require_role("creator", "seller")), db: Session = Depends(get_db)):
     return db.scalars(select(Notification).where(Notification.user_id == user.id)
                       .order_by(Notification.id.desc()).limit(50)).all()
 
 
 @router.post("/notifications/read-all", status_code=204)
-def read_all(user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+def read_all(user: User = Depends(require_role("creator", "seller")), db: Session = Depends(get_db)):
     db.execute(update(Notification).where(Notification.user_id == user.id, Notification.read_at.is_(None)).values(read_at=utcnow()))
     db.commit()
 
@@ -157,15 +182,54 @@ def edit_draft(draft_id: int, data: DraftEditIn, user: User = Depends(require_ro
         raise HTTPException(status_code=404, detail="Not found.")
     if draft.status != "pending_approval":
         raise HTTPException(status_code=409, detail="Only pending drafts can be edited.")
+    next_values = {}
     if data.title is not None:
-        draft.title = data.title.strip()
+        title = data.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="Draft title cannot be empty.")
+        next_values["title"] = title
     if data.caption is not None:
-        draft.caption = data.caption
+        next_values["caption"] = data.caption
     if data.hashtags is not None:
-        draft.hashtags = data.hashtags.strip()
+        next_values["hashtags"] = data.hashtags.strip()
     if data.article_url is not None:
-        draft.article_url = data.article_url.strip()
+        next_values["article_url"] = data.article_url.strip()
+    if any(getattr(draft, key) != value for key, value in next_values.items()):
+        _save_draft_version(db, draft)
+        for key, value in next_values.items():
+            setattr(draft, key, value)
     db.commit()
+    return _draft_out(db, draft)
+
+
+@router.get("/drafts/{draft_id}/versions", response_model=list[DraftVersionOut])
+def list_draft_versions(draft_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    draft = db.scalar(select(ContentDraft).where(ContentDraft.id == draft_id, ContentDraft.user_id == user.id))
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return db.scalars(select(ContentDraftVersion).where(
+        ContentDraftVersion.draft_id == draft.id,
+        ContentDraftVersion.user_id == user.id,
+    ).order_by(ContentDraftVersion.version_number.desc())).all()
+
+
+@router.post("/drafts/{draft_id}/versions/{version_id}/restore", response_model=DraftOut)
+def restore_draft_version(draft_id: int, version_id: int, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    draft = db.scalar(select(ContentDraft).where(ContentDraft.id == draft_id, ContentDraft.user_id == user.id))
+    version = db.scalar(select(ContentDraftVersion).where(
+        ContentDraftVersion.id == version_id,
+        ContentDraftVersion.draft_id == draft_id,
+        ContentDraftVersion.user_id == user.id,
+    ))
+    if draft is None or version is None:
+        raise HTTPException(status_code=404, detail="Draft version not found.")
+    if draft.status != "pending_approval":
+        raise HTTPException(status_code=409, detail="Only pending drafts can be restored.")
+    if any(getattr(draft, key) != getattr(version, key) for key in ("title", "caption", "hashtags", "article_url")):
+        _save_draft_version(db, draft)
+        for key in ("title", "caption", "hashtags", "article_url"):
+            setattr(draft, key, getattr(version, key))
+        db.commit()
     return _draft_out(db, draft)
 
 

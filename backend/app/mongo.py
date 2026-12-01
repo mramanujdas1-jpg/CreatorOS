@@ -19,6 +19,7 @@ from .models.automation import (
     Notification,
     ReminderPlan,
 )
+from .models.agent import AgentAuditEvent, AgentConversation, AgentMessage, AgentPlan, AgentPreference, AgentTask
 from .models.brand import BrandProduct, BrandProfile, Campaign, Collaboration, CreatorDealProfile
 from .models.media import MediaFile
 from .models.social import LinkedInContact, OAuthState, SocialConnection
@@ -46,6 +47,12 @@ ORDERED_MODELS = (
     VideoProject,
     VideoJob,
     ContentDraft,
+    AgentConversation,
+    AgentMessage,
+    AgentPlan,
+    AgentTask,
+    AgentPreference,
+    AgentAuditEvent,
 )
 
 _client: MongoClient | None = None
