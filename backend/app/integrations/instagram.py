@@ -1,5 +1,7 @@
 """Instagram through Meta's Unified Login (Facebook Login for Business with config_id).
-Uses the Meta App ID, App Secret, and Facebook Login for Business Configuration ID (INSTAGRAM_LOGIN_CONFIG_ID)."""
+Uses the Meta App ID, App Secret, and the Configuration ID (INSTAGRAM_LOGIN_CONFIG_ID).
+Accounts the person shared are read from /me/assigned_instagram_accounts (Meta's Unified Login guide).
+The older Page-based lookup is kept as a fallback."""
 from urllib.parse import urlencode
 
 from ..config import settings
@@ -35,7 +37,7 @@ class InstagramAdapter(PlatformAdapter):
 
     def exchange_code(self, code: str, redirect_uri: str, code_verifier: str) -> TokenSet:
         code = code.split("#")[0]
-        short = self._request(
+        first = self._request(
             "GET",
             f"{self._graph()}/oauth/access_token",
             "Connecting to Instagram",
@@ -46,39 +48,59 @@ class InstagramAdapter(PlatformAdapter):
                 "code": code,
             },
         )
-        if "access_token" not in short:
+        if "access_token" not in first:
             raise PlatformError("Meta did not return an access token for Instagram.")
-        long = self._request(
-            "GET",
-            f"{self._graph()}/oauth/access_token",
-            "Extending the Instagram connection",
-            params={
-                "grant_type": "fb_exchange_token",
-                "client_id": self._app_id(),
-                "client_secret": self._app_secret(),
-                "fb_exchange_token": short["access_token"],
-            },
-        )
-        return TokenSet(long["access_token"], None, long.get("expires_in"), f"config_id:{settings.instagram_login_config_id}")
+        token, expires_in = first["access_token"], first.get("expires_in")
+        # Best effort: extend a normal user token. A system-user token (never expires) may not need or allow this,
+        # so a failure here keeps the token we already have instead of failing the whole connection.
+        try:
+            longer = self._request(
+                "GET",
+                f"{self._graph()}/oauth/access_token",
+                "Extending the Instagram connection",
+                params={
+                    "grant_type": "fb_exchange_token",
+                    "client_id": self._app_id(),
+                    "client_secret": self._app_secret(),
+                    "fb_exchange_token": token,
+                },
+            )
+            if longer.get("access_token"):
+                token = longer["access_token"]
+                expires_in = longer.get("expires_in", expires_in)
+        except PlatformError:
+            pass
+        return TokenSet(token, None, expires_in, f"config_id:{settings.instagram_login_config_id}")
 
-    def _find_ig_account(self, access_token: str, fields: str) -> dict:
+    def _find_ig_account(self, access_token: str) -> dict:
+        """Returns {'id': ..., 'username': ...} for the Instagram professional account the person shared."""
+        try:
+            shared = self._request(
+                "GET",
+                f"{self._graph()}/me/assigned_instagram_accounts",
+                "Reading your shared Instagram accounts",
+                params={"fields": "id,username", "access_token": access_token},
+            )
+            for ig in shared.get("data", []):
+                if ig.get("id"):
+                    return ig
+        except PlatformError:
+            pass
+        # Fallback: the older lookup through a linked Facebook Page.
         data = self._request(
             "GET",
             f"{self._graph()}/me/accounts",
             "Reading your linked Instagram Business account",
-            params={
-                "fields": f"id,name,instagram_business_account{{{fields}}}",
-                "access_token": access_token,
-            },
+            params={"fields": "id,name,instagram_business_account{id,username}", "access_token": access_token},
         )
         for page in data.get("data", []):
             ig = page.get("instagram_business_account")
             if ig and ig.get("id"):
                 return ig
-        raise PlatformError("No Instagram Business or Creator account is linked to your Facebook Page.", "no_channel")
+        raise PlatformError("No Instagram professional account was shared with CreatorOS.", "no_channel")
 
     def account_info(self, access_token: str) -> AccountInfo:
-        ig = self._find_ig_account(access_token, "id,username")
+        ig = self._find_ig_account(access_token)
         username = ig.get("username", "")
         return AccountInfo(str(ig["id"]), f"@{username}" if username else "Instagram account")
 
@@ -86,7 +108,13 @@ class InstagramAdapter(PlatformAdapter):
         self.http.delete(f"{self._graph()}/me/permissions", params={"access_token": token})
 
     def overview(self, access_token: str) -> dict:
-        ig = self._find_ig_account(access_token, "id,username,name,followers_count,follows_count,media_count")
+        ig = self._find_ig_account(access_token)
+        details = self._request(
+            "GET",
+            f"{self._graph()}/{ig['id']}",
+            "Reading your Instagram profile",
+            params={"fields": "id,username,name,followers_count,follows_count,media_count", "access_token": access_token},
+        )
         media = self._request(
             "GET",
             f"{self._graph()}/{ig['id']}/media",
@@ -99,11 +127,11 @@ class InstagramAdapter(PlatformAdapter):
         )
         return {
             "profile": {
-                "username": ig.get("username"),
+                "username": details.get("username") or ig.get("username"),
                 "account_type": "BUSINESS",
-                "followers": ig.get("followers_count"),
-                "following": ig.get("follows_count"),
-                "posts": ig.get("media_count"),
+                "followers": details.get("followers_count"),
+                "following": details.get("follows_count"),
+                "posts": details.get("media_count"),
             },
             "media": [
                 {
