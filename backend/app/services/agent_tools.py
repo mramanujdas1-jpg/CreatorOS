@@ -1,5 +1,6 @@
 """Server-owned tools available to the central agent. Models only select these names."""
 import json
+import uuid
 from dataclasses import dataclass
 from typing import Literal
 
@@ -11,6 +12,7 @@ from ..models.brand import BrandProfile, Campaign
 from ..models.media import MediaFile
 from ..models.user import User
 from ..models.video import VideoProject
+from .veo_service import VeoConfigurationError, enqueue_generation, generation_readiness
 
 
 class StrictArgs(BaseModel):
@@ -33,6 +35,15 @@ class CreateVideoProjectArgs(StrictArgs):
     title: str = Field(min_length=1, max_length=150)
     aspect_ratio: Literal["9:16", "16:9", "1:1", "4:5"] = "9:16"
     media_ids: list[int] = Field(min_length=1, max_length=12)
+
+
+class GenerateVeoVideoArgs(StrictArgs):
+    prompt: str = Field(min_length=1, max_length=2000)
+    model: Literal["veo-3.1-fast-generate-001", "veo-3.1-generate-001"]
+    aspect_ratio: Literal["9:16", "16:9"]
+    duration_seconds: Literal[4, 6, 8]
+    resolution: Literal["720p", "1080p", "4k"]
+    input_media_id: int | None = Field(default=None, ge=1)
 
 
 @dataclass(frozen=True)
@@ -67,6 +78,13 @@ TOOL_REGISTRY: dict[str, ToolDefinition] = {
         roles=frozenset({"creator"}),
         arguments=CreateVideoProjectArgs,
     ),
+    "generate_video_with_veo": ToolDefinition(
+        name="generate_video_with_veo",
+        label="Generate a paid video with Google Veo",
+        description="Queue one Google Veo 3.1 video generation from a prompt and optional owned JPEG/PNG image. This is a paid action and runs only after the user approves the plan; include model, aspect ratio, duration and resolution so the estimated cost can be reviewed. It never publishes or executes arbitrary code.",
+        roles=frozenset({"creator"}),
+        arguments=GenerateVeoVideoArgs,
+    ),
 }
 
 
@@ -80,7 +98,7 @@ def tools_for_role(role: str) -> list[dict]:
             "requires_approval": tool.requires_approval,
         }
         for tool in TOOL_REGISTRY.values()
-        if role in tool.roles
+        if role in tool.roles and (tool.name != "generate_video_with_veo" or generation_readiness()["available"])
     ]
 
 
@@ -174,5 +192,22 @@ def execute_tool(db: Session, user: User, name: str, arguments: dict) -> dict:
         if verified is None or verified.user_id != user.id:
             raise RuntimeError("The video project could not be verified after saving.")
         return {"record_type": "video_project", "id": verified.id, "status": "saved", "title": verified.title}
+
+    if name == "generate_video_with_veo":
+        try:
+            job = enqueue_generation(
+                db, user_id=user.id, prompt=clean["prompt"], model=clean["model"],
+                aspect_ratio=clean["aspect_ratio"], duration_seconds=clean["duration_seconds"],
+                resolution=clean["resolution"], input_media_id=clean.get("input_media_id"),
+                request_key=str(uuid.uuid4()), confirm_cost=True,
+            )
+        except VeoConfigurationError as error:
+            raise ValueError("Google Veo is not configured for this workspace.") from error
+        verified = db.get(type(job), job.id)
+        if verified is None or verified.user_id != user.id or verified.status != "queued":
+            raise RuntimeError("The Veo generation request could not be verified after queueing.")
+        return {"record_type": "veo_generation", "id": verified.id, "status": "queued",
+                "estimated_cost_usd": verified.estimated_cost_usd, "model": verified.model,
+                "resolution": verified.resolution, "duration_seconds": verified.duration_seconds}
 
     raise ValueError("Unsupported tool.")

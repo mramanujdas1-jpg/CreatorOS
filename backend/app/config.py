@@ -52,6 +52,10 @@ class Settings:
     gemini_api_key: str
     gemini_model: str
     gemini_api_base: str
+    hey_os_groq_api_key: str
+    google_cloud_project_id: str
+    google_cloud_location: str
+    google_cloud_service_account_json: str
     mongodb_url: str
     mongodb_database: str
 
@@ -87,6 +91,10 @@ def load_settings() -> Settings:
         gemini_api_key=_clean_env("GEMINI_API_KEY"),
         gemini_model=_clean_env("GEMINI_MODEL", "gemini-2.5-flash-lite") or "gemini-2.5-flash-lite",
         gemini_api_base=os.getenv("GEMINI_API_BASE", "https://generativelanguage.googleapis.com").rstrip("/"),
+        hey_os_groq_api_key=_clean_env("HEY_OS_GROQ_API_KEY"),
+        google_cloud_project_id=_clean_env("GOOGLE_CLOUD_PROJECT_ID"),
+        google_cloud_location=_clean_env("GOOGLE_CLOUD_LOCATION", "us-central1") or "us-central1",
+        google_cloud_service_account_json=_clean_env("GOOGLE_CLOUD_SERVICE_ACCOUNT_JSON"),
         mongodb_url=(_clean_env("MONGODB_URL") or _clean_env("MONGODB_URI")),
         mongodb_database=_clean_env("MONGODB_DATABASE", "creatoros") or "creatoros",
     )

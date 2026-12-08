@@ -11,6 +11,7 @@ python-dotenv
 python-multipart
 pytest
 httpx
+google-auth
 pymongo
 dnspython
 certifi

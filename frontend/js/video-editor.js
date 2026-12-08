@@ -63,7 +63,11 @@ const state = {
   lastAiPlan: null,
   ffmpegAvailable: true,
   activeRenderJobId: null,
+  veoConfig: null,
+  veoJobs: [],
 };
+
+let veoPollTimer = null;
 
 function uid() {
   return `c_${Math.random().toString(36).slice(2, 9)}`;
@@ -414,6 +418,154 @@ function renderMediaList() {
     row.append(thumb, info);
     return row;
   }));
+}
+
+function renderVeoSourceImages() {
+  const select = $("veo-source-image");
+  if (!select) return;
+  const selected = select.value;
+  const eligible = state.media.filter((item) => item.kind === "image" && ["image/jpeg", "image/png"].includes(item.mime)
+    && Number(item.size_bytes) <= 20 * 1024 * 1024);
+  select.replaceChildren(new Option("Text-to-video", ""), ...eligible.map((item) => new Option(item.name, String(item.id))));
+  if (eligible.some((item) => String(item.id) === selected)) select.value = selected;
+}
+
+function selectedVeoPrice() {
+  const config = state.veoConfig;
+  const model = $("veo-model")?.value;
+  const resolution = $("veo-resolution")?.value;
+  return config?.estimated_prices_usd?.[model]?.[resolution];
+}
+
+function renderVeoPrice() {
+  const label = $("veo-price-estimate");
+  const button = $("btn-veo-generate");
+  if (!label || !button) return;
+  const price = selectedVeoPrice();
+  const selectedModel = $("veo-model")?.value;
+  const selectedResolution = $("veo-resolution")?.value;
+  const resolutionAllowed = state.veoConfig?.models?.some((model) => model.id === selectedModel && model.resolutions.includes(selectedResolution));
+  const enabled = Boolean(state.veoConfig?.available && resolutionAllowed && Number.isFinite(price));
+  label.textContent = enabled
+    ? `Estimated provider list price: US$${price.toFixed(2)} for one ${selectedResolution} video. This is a paid request; project billing may differ. Duration does not change this estimate.`
+    : (state.veoConfig?.available
+      ? "Choose a supported model and resolution."
+      : state.veoConfig?.credentials_configured && !state.veoConfig?.worker_enabled
+        ? "Veo generation is unavailable because the backend background worker is disabled."
+        : "Google Cloud service-account credentials are missing or invalid. Ask an administrator to configure Veo." );
+  button.disabled = !enabled;
+}
+
+function updateVeoDurationChoices() {
+  const duration = $("veo-duration");
+  const imageMode = Boolean($("veo-source-image")?.value);
+  if (!duration) return;
+  [...duration.options].forEach((option) => { option.disabled = imageMode && option.value !== "8"; });
+  if (imageMode) duration.value = "8";
+}
+
+function renderVeoJobs() {
+  const box = $("veo-generation-jobs");
+  if (!box) return;
+  if (!state.veoJobs.length) {
+    box.replaceChildren(el("p", "studio-media-meta", "No Veo generations yet."));
+    return;
+  }
+  box.replaceChildren(...state.veoJobs.map((job) => {
+    const card = el("article", "studio-field");
+    card.style.padding = "0.55rem";
+    card.style.marginBottom = "0.5rem";
+    card.append(el("p", "studio-media-name", `Generation #${job.id} · ${job.status.replaceAll("_", " ")}`));
+    card.append(el("p", "studio-media-meta", `${job.model.replace("veo-3.1-", "").replace("-generate-001", "")} · ${job.resolution} · ${job.aspect_ratio} · ${job.duration_seconds}s · estimate US$${Number(job.estimated_cost_usd).toFixed(2)}`));
+    if (job.status === "queued" || job.status === "submitting" || job.status === "running" || job.status === "polling") {
+      card.append(el("p", "studio-media-meta", job.status === "queued" ? "Waiting for the background worker." : "Waiting for Google Veo to finish. Provider does not report percent progress."));
+    }
+    if (job.error_message) card.append(el("p", "studio-media-meta", job.error_message));
+    if (job.output_url && job.status === "succeeded") {
+      const preview = el("video", "");
+      preview.controls = true;
+      preview.preload = "metadata";
+      preview.src = job.output_url;
+      preview.style.width = "100%";
+      preview.style.maxHeight = "240px";
+      const download = el("a", "btn btn-secondary studio-btn-xs", "Download MP4");
+      download.href = job.output_url;
+      download.download = `creatoros-veo-${job.id}.mp4`;
+      download.style.display = "inline-flex";
+      download.style.marginTop = "0.4rem";
+      card.append(preview, download);
+      const importButton = el("button", "btn btn-primary studio-btn-xs", "Add to timeline");
+      importButton.type = "button";
+      importButton.style.marginLeft = "0.4rem";
+      importButton.addEventListener("click", async () => {
+        try {
+          const media = state.media.find((item) => item.id === job.output_media_id);
+          if (!media) throw new Error("Generated media is not available in your library yet.");
+          await addMediaToTimeline(media, "main_video");
+          showToast("Generated video added to the timeline.", "success");
+        } catch (error) { showToast(error.message, "error"); }
+      });
+      card.append(importButton);
+    }
+    if (job.cancellable) {
+      const cancel = el("button", "btn btn-secondary studio-btn-xs", "Cancel queued request");
+      cancel.type = "button";
+      cancel.addEventListener("click", async () => {
+        cancel.disabled = true;
+        try {
+          await api.post(`/api/video/generations/${job.id}/cancel`, {});
+          await refreshVeoJobs();
+        } catch (error) { cancel.disabled = false; showToast(error.message, "error"); }
+      });
+      card.append(cancel);
+    }
+    return card;
+  }));
+}
+
+async function refreshVeoJobs() {
+  state.veoJobs = await api.get("/api/video/generations");
+  const successfulMissing = state.veoJobs.some((job) => job.status === "succeeded" && job.output_media_id
+    && !state.media.some((item) => item.id === job.output_media_id));
+  if (successfulMissing) {
+    state.media = await api.get("/api/media");
+    renderMediaList();
+    renderVeoSourceImages();
+  }
+  renderVeoJobs();
+  const active = state.veoJobs.some((job) => ["queued", "submitting", "running", "polling"].includes(job.status));
+  if (active && veoPollTimer === null) {
+    veoPollTimer = window.setInterval(() => refreshVeoJobs().catch((error) => {
+      const status = $("veo-config-status");
+      if (status) status.textContent = error.message || "Veo job updates are temporarily unavailable.";
+    }), 4000);
+  } else if (!active && veoPollTimer !== null) {
+    window.clearInterval(veoPollTimer);
+    veoPollTimer = null;
+  }
+}
+
+async function loadVeoWorkspace() {
+  try {
+    state.veoConfig = await api.get("/api/video/generation/config");
+    const status = $("veo-config-status");
+    if (status) {
+      if (!state.veoConfig.credentials_configured) {
+        status.textContent = "Google Cloud project or service-account credentials are missing or invalid. Ask an administrator to configure Veo on the backend.";
+      } else if (!state.veoConfig.worker_enabled) {
+        status.textContent = "Veo credentials are present, but the backend background worker is disabled. Set SCHEDULER_ENABLED=true before generating.";
+      } else {
+        status.textContent = `Veo text-to-video and owned JPEG/PNG image-to-video are available. Each paid request requires approval. ${state.veoConfig.provider_notice || "Billing and quota are not verified here; confirm Google Cloud access before generating."} ${state.veoConfig.storage_notice || "The API and worker must share durable MEDIA_DIR storage."}`;
+      }
+    }
+    renderVeoSourceImages();
+    renderVeoPrice();
+    await refreshVeoJobs();
+  } catch (error) {
+    const status = $("veo-config-status");
+    if (status) status.textContent = error.message || "Veo status is unavailable.";
+    renderVeoPrice();
+  }
 }
 
 async function ensureDuration(item) {
@@ -1049,6 +1201,58 @@ export async function initVideoEditor() {
   } catch (err) {
     showToast(err.message, "error");
   }
+
+  void loadVeoWorkspace();
+  $("veo-model")?.addEventListener("change", renderVeoPrice);
+  $("veo-resolution")?.addEventListener("change", renderVeoPrice);
+  $("veo-source-image")?.addEventListener("change", updateVeoDurationChoices);
+  $("btn-veo-generate")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const prompt = $("veo-prompt").value.trim();
+    const model = $("veo-model").value;
+    const resolution = $("veo-resolution").value;
+    const aspectRatio = $("veo-aspect-ratio").value;
+    const duration = Number($("veo-duration").value);
+    const price = selectedVeoPrice();
+    const imageId = $("veo-source-image").value;
+    if (!prompt) {
+      showToast("Describe the video before generating.", "error");
+      return;
+    }
+    if (!Number.isFinite(price) || !state.veoConfig?.available) {
+      showToast("Google Veo generation is not available right now.", "error");
+      return;
+    }
+    const inputMode = imageId ? "image-to-video" : "text-to-video";
+    const approved = window.confirm(
+      `Confirm one paid Google Veo 3.1 ${inputMode} generation?\n\n` +
+      `${model}\n${resolution} · ${aspectRatio} · ${duration} seconds\n` +
+      `Estimated provider list price: US$${price.toFixed(2)} for one video.\n\n` +
+      "Actual project billing and access may differ. No automatic generation retry will be made."
+    );
+    if (!approved) return;
+    if (!window.crypto?.randomUUID) {
+      showToast("Secure request identification is unavailable in this browser. Reload in a secure context and try again.", "error");
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Queueing generation…";
+    try {
+      await api.post("/api/video/generations", {
+        prompt, model, resolution, aspect_ratio: aspectRatio, duration_seconds: duration,
+        input_media_id: imageId ? Number(imageId) : null,
+        request_key: window.crypto.randomUUID(), confirm_cost: true,
+      });
+      showToast("Generation queued. Completion will be reported only after the video is verified and saved.", "success");
+      await refreshVeoJobs();
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Generate video · confirm cost";
+      renderVeoPrice();
+    }
+  });
 
   // Media tabs & search
   $("media-tabs").addEventListener("click", (e) => {

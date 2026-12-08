@@ -17,6 +17,7 @@ from ..security.permissions import current_user
 from ..services.agent_tools import execute_tool, tools_for_role, validate_tool_call
 from ..services.agent_privacy import redact_text, redact_value
 from ..services.gemini_service import AIError, gemini
+from ..services import hey_os_groq_service
 from ..services.rate_limit_service import enforce_user_ai_limit
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
@@ -163,8 +164,9 @@ def _planner_context(db: Session, user: User, conversation: AgentConversation) -
     return redact_value(context)
 
 
-def _request_plan(db: Session, user: User, conversation: AgentConversation, message: str) -> dict[str, Any]:
-    if not settings.gemini_api_key:
+def _request_plan(db: Session, user: User, conversation: AgentConversation, message: str,
+                  input_mode: str = "text") -> dict[str, Any]:
+    if input_mode == "text" and not settings.gemini_api_key:
         raise HTTPException(status_code=503, detail="The AI planner is not configured on the server.")
     allowed_tools = tools_for_role(user.role)
     context = _planner_context(db, user, conversation)
@@ -184,8 +186,11 @@ def _request_plan(db: Session, user: User, conversation: AgentConversation, mess
     )
     try:
         enforce_user_ai_limit(db, user.id)
-        gemini.check_rate_limit(user.id)
-        raw = gemini._call([{"text": prompt}], json_mode=True).strip()
+        if input_mode == "speech_transcript":
+            raw = hey_os_groq_service.plan(prompt)
+        else:
+            gemini.check_rate_limit(user.id)
+            raw = gemini._call([{"text": prompt}], json_mode=True).strip()
     except AIError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from error
     if len(raw) > 50000:
@@ -299,7 +304,7 @@ def create_conversation(data: MessageIn, user: User = Depends(current_user), db:
     conversation = AgentConversation(user_id=user.id, title=redact_text(data.message.strip())[:140])
     db.add(conversation)
     db.flush()
-    parsed = _request_plan(db, user, conversation, data.message)
+    parsed = _request_plan(db, user, conversation, data.message, data.input_mode)
     _save_plan(db, user, conversation, data.message, parsed, data.input_mode)
     db.commit()
     db.refresh(conversation)
@@ -314,7 +319,7 @@ def get_conversation(conversation_id: int, user: User = Depends(current_user), d
 @router.post("/conversations/{conversation_id}/messages")
 def add_message(conversation_id: int, data: MessageIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     conversation = _conversation(db, user, conversation_id)
-    parsed = _request_plan(db, user, conversation, data.message)
+    parsed = _request_plan(db, user, conversation, data.message, data.input_mode)
     plan = _save_plan(db, user, conversation, data.message, parsed, data.input_mode)
     db.commit()
     db.refresh(plan)

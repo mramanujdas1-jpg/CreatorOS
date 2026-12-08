@@ -77,6 +77,11 @@ def _recover_stuck_video_jobs() -> None:
     recover_stale_video_jobs(db_factory=SessionLocal)
 
 
+def _recover_stuck_veo_jobs() -> None:
+    from .services.veo_service import recover_interrupted_veo_jobs
+    recover_interrupted_veo_jobs(db_factory=SessionLocal)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
@@ -84,6 +89,7 @@ async def lifespan(app: FastAPI):
     attach_mongo_sync(SessionLocal)
     hydrate_from_mongo(SessionLocal)
     _recover_stuck_video_jobs()
+    _recover_stuck_veo_jobs()
     scheduler = start_scheduler() if settings.scheduler_enabled else None
     yield
     if scheduler:

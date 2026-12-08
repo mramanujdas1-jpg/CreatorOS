@@ -5,3 +5,4 @@ from .user import User  # noqa: F401
 from .social import LinkedInContact, OAuthState, SocialConnection, SocialContent  # noqa: F401
 from .agent import AgentAuditEvent, AgentConversation, AgentMessage, AgentPlan, AgentPreference, AgentTask  # noqa: F401
 from .security import ApiRateLimitBucket  # noqa: F401
+from .video import VeoGenerationJob  # noqa: F401

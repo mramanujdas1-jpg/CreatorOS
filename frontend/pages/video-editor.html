@@ -145,13 +145,48 @@
             <div class="studio-pane__head">
               <div class="studio-tabs" id="right-tabs">
                 <button class="studio-tab is-active" type="button" data-rtab="props">Properties</button>
-                <button class="studio-tab" type="button" data-rtab="ai">AI Assistant</button>
+                <button class="studio-tab" type="button" data-rtab="ai" aria-label="AI Assistant and Veo video generation">AI Assistant · Veo</button>
               </div>
             </div>
             <div class="studio-pane__body" id="right-props-pane">
               <p class="studio-media-meta">Select any clip on the timeline to edit its properties.</p>
             </div>
             <div class="studio-pane__body" id="right-ai-pane" hidden>
+              <section class="studio-field" id="veo-generator" style="padding: 0.6rem; border: 1px solid #2c3142; border-radius: 8px; margin-bottom: 0.75rem;">
+                <h3 style="font-size:0.95rem;margin-bottom:0.35rem;">AI Generate Video · Google Veo 3.1</h3>
+                <p class="studio-media-meta" id="veo-config-status" role="status">Checking Veo availability…</p>
+                <label for="veo-prompt">Describe the video</label>
+                <textarea id="veo-prompt" rows="3" maxlength="2000" placeholder="Describe the video, camera motion, lighting and style…"></textarea>
+                <label for="veo-source-image">Starting image (optional)</label>
+                <select id="veo-source-image" class="select" style="width:100%;margin-bottom:0.4rem;">
+                  <option value="">Text-to-video</option>
+                </select>
+                <label for="veo-model">Model</label>
+                <select id="veo-model" class="select" style="width:100%;margin-bottom:0.4rem;">
+                  <option value="veo-3.1-fast-generate-001">Veo 3.1 Fast</option>
+                  <option value="veo-3.1-generate-001">Veo 3.1 Quality</option>
+                </select>
+                <label for="veo-resolution">Resolution</label>
+                <select id="veo-resolution" class="select" style="width:100%;margin-bottom:0.4rem;">
+                  <option value="720p">720p</option>
+                  <option value="1080p">1080p</option>
+                  <option value="4k">4K</option>
+                </select>
+                <label for="veo-aspect-ratio">Aspect ratio</label>
+                <select id="veo-aspect-ratio" class="select" style="width:100%;margin-bottom:0.4rem;">
+                  <option value="9:16">9:16 vertical</option>
+                  <option value="16:9">16:9 landscape</option>
+                </select>
+                <label for="veo-duration">Duration</label>
+                <select id="veo-duration" class="select" style="width:100%;margin-bottom:0.4rem;">
+                  <option value="4">4 seconds</option>
+                  <option value="6">6 seconds</option>
+                  <option value="8" selected>8 seconds</option>
+                </select>
+                <p class="studio-media-meta" id="veo-price-estimate" role="status">Estimated cost is shown after configuration loads.</p>
+                <button class="btn btn-primary studio-btn-xs" type="button" id="btn-veo-generate" style="width:100%;" disabled>Generate video · confirm cost</button>
+                <div id="veo-generation-jobs" aria-live="polite" style="margin-top:0.65rem;"></div>
+              </section>
               <div class="studio-field" style="padding: 0.6rem; border: 1px solid #2c3142; border-radius: 8px; margin-bottom: 0.75rem;">
                 <label for="tpl-template">Template Auto-Edit (FFmpeg)</label>
                 <select id="tpl-template" class="select" style="width: 100%; margin-bottom: 0.4rem;">
