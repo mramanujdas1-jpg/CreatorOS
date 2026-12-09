@@ -43,11 +43,37 @@
             <div id="agent-conversation-list" class="agent-conversation-list"><p class="row__meta">Loading conversations…</p></div>
           </aside>
           <section class="agent-work panel" aria-label="AI conversation and task plan">
+            <section class="agent-voice-panel" aria-labelledby="agent-voice-heading">
+              <div class="agent-voice-panel__head">
+                <h2 id="agent-voice-heading">Hey OS Voice</h2>
+                <div class="agent-voice-state" role="status" aria-label="Voice idle"><span></span><span></span><span></span><span></span><span></span></div>
+              </div>
+              <div class="agent-voice-controls" aria-label="Hey OS voice controls">
+                <div class="agent-voice-controls__buttons">
+                  <button id="agent-voice-start" type="button" class="btn btn-primary btn-sm" aria-label="Start microphone voice input">
+                    <svg class="agent-voice-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v4m-4 0h8"/></svg>
+                    <span>Start voice</span>
+                  </button>
+                  <button id="agent-voice-wake" type="button" class="btn btn-secondary btn-sm" aria-pressed="false" aria-label="Enable Hey OS wake phrase">Enable “Hey OS”</button>
+                  <button id="agent-voice-stop" type="button" class="btn btn-secondary btn-sm">Stop voice</button>
+                  <button id="agent-voice-mute" type="button" class="btn btn-secondary btn-sm" aria-pressed="false">Mute speech</button>
+                </div>
+                <label class="agent-voice-language" for="agent-voice-language">Speech language
+                  <select id="agent-voice-language" class="input">
+                    <option value="en-IN">English (India)</option>
+                    <option value="hi-IN">Hindi</option>
+                    <option value="en-US">English (US)</option>
+                  </select>
+                </label>
+              </div>
+              <p id="agent-voice-transcript" class="agent-voice-transcript" aria-live="polite" hidden></p>
+              <p class="agent-voice-disclosure">Voice recognition starts only when you choose it. “Hey OS” mode listens while enabled on this page. Your browser may send audio to its speech service. Voice requires a supported browser and HTTPS (or localhost); text remains available.</p>
+            </section>
             <div id="agent-empty" class="agent-empty">
               <div class="agent-mark" aria-hidden="true">C</div>
               <p class="agent-kicker">THINK, PLAN, THEN ACT</p>
               <h2>What should we work on?</h2>
-              <p>CreatorOS can prepare content drafts and create campaign records. Every proposed action needs your approval.</p>
+              <p>Ask Hey OS for help. It can prepare supported work in your workspace; every proposed action needs your approval.</p>
               <div class="agent-examples">
                 <button type="button" class="agent-example" data-prompt="Create an Instagram draft for my next product video about behind-the-scenes filming.">Create a content draft</button>
                 <button type="button" class="agent-example" data-role="seller" data-prompt="Create a campaign for our summer product launch on Instagram.">Plan a product campaign</button>
@@ -58,7 +84,7 @@
             <form id="agent-message-form" class="agent-composer">
               <label class="visually-hidden" for="agent-message">Describe a task</label>
               <textarea class="input" id="agent-message" rows="3" maxlength="2000" placeholder="Describe the work you want done…" required></textarea>
-              <div class="agent-composer-foot"><span>Text planning uses Gemini. Credential-like text is redacted. Server-approved tools only; no publishing or messaging. Voice is not part of this workspace yet.</span><button type="submit" class="btn btn-primary">Plan task</button></div>
+              <div class="agent-composer-foot"><span>Typed requests use Gemini. Hey OS speech transcripts use Groq. Server-approved tools only; actions still require your approval.</span><button type="submit" class="btn btn-primary">Plan task</button></div>
             </form>
           </section>
           <aside class="agent-memory panel" aria-label="Approved preferences and available tools">

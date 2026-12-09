@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/dashboard.css">
   <link rel="stylesheet" href="/css/workspace.css">
+  <link rel="stylesheet" href="/css/collaborations.css">
   <link rel="stylesheet" href="/css/responsive.css">
 </head>
 <body class="app" data-page="collaborations">
@@ -58,7 +59,7 @@
               </div>
               <div class="form-grid">
                 <div class="field">
-                  <label for="c-niche">Niche</label>
+                  <label for="c-niche">Niche (required when opted in)</label>
                   <select class="input" id="c-niche">
                     <option value="">Select niche</option>
                     <option value="ecommerce">D2C / E-commerce</option>
@@ -106,6 +107,10 @@
             <p class="row__meta" style="margin-bottom: 0.75rem;">Set your own filters. Verified metrics come from connected accounts; self-reported numbers are labeled Unverified; hidden numbers show Not available.</p>
             <form id="creator-filter-form" class="form-grid" style="margin-bottom: 1rem;">
               <div class="field">
+                <label for="f-keyword">Creator name or keyword</label>
+                <input class="input" id="f-keyword" type="search" maxlength="120" placeholder="Name, bio, niche, or platform">
+              </div>
+              <div class="field">
                 <label for="f-followers">Min Followers / Subscribers</label>
                 <input class="input" id="f-followers" type="number" min="0" placeholder="Any">
               </div>
@@ -136,9 +141,16 @@
               </div>
               <div class="field" style="align-self: end;">
                 <button class="btn btn-primary btn-sm" type="submit">Search creators</button>
+                <button class="btn btn-secondary btn-sm" id="creator-filter-reset" type="button">Reset filters</button>
               </div>
             </form>
+            <p class="row__meta" id="creator-results-summary" role="status" aria-live="polite"></p>
             <ul class="list" id="creator-results-list"></ul>
+            <div class="toolbar" id="creator-results-pagination" hidden>
+              <button class="btn btn-secondary btn-sm" id="creator-page-prev" type="button">Previous</button>
+              <span class="row__meta" id="creator-page-label"></span>
+              <button class="btn btn-secondary btn-sm" id="creator-page-next" type="button">Next</button>
+            </div>
           </section>
 
           <section class="panel">
@@ -146,6 +158,24 @@
             <ul class="list" id="collab-list"></ul>
           </section>
         </div>
+        <dialog class="creator-invite-dialog" id="creator-invite-dialog" aria-labelledby="creator-invite-title">
+          <form id="creator-invite-form">
+            <h2 id="creator-invite-title">Invite creator to a campaign</h2>
+            <p class="row__meta" id="creator-invite-recipient"></p>
+            <label for="creator-invite-campaign">Your active campaign</label>
+            <select class="input" id="creator-invite-campaign" required></select>
+            <p class="row__meta">No campaign yet? <a href="/pages/campaigns.html" target="_blank" rel="noopener">Create a campaign</a>, then return here.</p>
+            <label for="creator-invite-offer">Offer (optional)</label>
+            <input class="input" id="creator-invite-offer" maxlength="60" placeholder="e.g. $500">
+            <label for="creator-invite-message">Invitation message</label>
+            <textarea class="input" id="creator-invite-message" rows="3" maxlength="600" placeholder="Share a short note about this collaboration."></textarea>
+            <p class="form-error" id="creator-invite-error" role="alert" hidden></p>
+            <div class="toolbar">
+              <button class="btn btn-secondary btn-sm" id="creator-invite-cancel" type="button">Cancel</button>
+              <button class="btn btn-primary btn-sm" id="creator-invite-send" type="submit">Review and send invitation</button>
+            </div>
+          </form>
+        </dialog>
       </main>
     </div>
   </div>

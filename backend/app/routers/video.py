@@ -5,16 +5,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import SessionLocal, get_db
 from ..models.media import MediaFile
 from ..models.user import User, utcnow
-from ..models.video import VideoJob, VideoProject
+from ..models.video import VeoGenerationJob, VideoJob, VideoProject
 from ..security.permissions import require_role
 from ..services.gemini_service import AIError, gemini
 from ..services.rate_limit_service import enforce_user_ai_limit
@@ -28,9 +29,156 @@ from ..services.video_service import (
     configured_retry_count,
     terminate_video_process,
 )
+from ..services.veo_service import (
+    VEO_MODELS, VeoConfigurationError, enqueue_generation, estimate_cost_usd, generation_readiness,
+    request_fingerprint,
+)
 from . import media as media_router
 
 router = APIRouter(prefix="/api/video", tags=["video"])
+
+
+class VeoGenerationIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    model: Literal["veo-3.1-fast-generate-001", "veo-3.1-generate-001"] = "veo-3.1-fast-generate-001"
+    aspect_ratio: Literal["9:16", "16:9"] = "9:16"
+    duration_seconds: Literal[4, 6, 8] = 8
+    resolution: Literal["720p", "1080p", "4k"] = "720p"
+    input_media_id: int | None = Field(default=None, ge=1)
+    request_key: str = Field(min_length=36, max_length=36)
+    confirm_cost: bool = False
+
+    @field_validator("request_key")
+    @classmethod
+    def validate_request_key(cls, value: str) -> str:
+        import uuid
+        try:
+            return str(uuid.UUID(value))
+        except ValueError as error:
+            raise ValueError("A valid request id is required.") from error
+
+
+class VeoGenerationOut(BaseModel):
+    id: int
+    prompt: str
+    model: str
+    aspect_ratio: str
+    duration_seconds: int
+    resolution: str
+    estimated_cost_usd: float
+    status: str
+    progress_percent: int | None
+    input_media_id: int | None
+    output_media_id: int | None
+    output_url: str | None
+    error_message: str
+    cancellable: bool
+    created_at: datetime
+    finished_at: datetime | None
+
+
+def _veo_out(db: Session, job: VeoGenerationJob, request: Request | None = None) -> VeoGenerationOut:
+    output_url = None
+    if job.output_media_id:
+        media_item = db.get(MediaFile, job.output_media_id)
+        if media_item and media_item.user_id == job.user_id:
+            output_url = media_router._out(media_item, request).url
+    progress = 100 if job.status == "succeeded" else None
+    return VeoGenerationOut(
+        id=job.id, prompt=job.prompt, model=job.model, aspect_ratio=job.aspect_ratio,
+        duration_seconds=job.duration_seconds, resolution=job.resolution,
+        estimated_cost_usd=job.estimated_cost_usd, status=job.status,
+        progress_percent=progress, input_media_id=job.input_media_id,
+        output_media_id=job.output_media_id, output_url=output_url,
+        error_message=job.error_message, cancellable=job.status == "queued",
+        created_at=job.created_at, finished_at=job.finished_at,
+    )
+
+
+@router.get("/generation/config")
+def veo_generation_config(user: User = Depends(require_role("creator"))):
+    readiness = generation_readiness()
+    return {
+        **readiness,
+        "billing_quota_checked": False,
+        "storage_notice": "The API and its enabled worker must share durable MEDIA_DIR storage for generated files.",
+        "provider_notice": "Google Cloud billing, project access and Veo quota are not checked here. Verify them before a paid request; provider rejections appear on the job.",
+        "models": [
+            {"id": VEO_MODELS["fast"], "label": "Veo 3.1 Fast", "resolutions": ["720p", "1080p"]},
+            {"id": VEO_MODELS["quality"], "label": "Veo 3.1 Quality", "resolutions": ["720p", "1080p", "4k"]},
+        ],
+        "aspect_ratios": ["9:16", "16:9"],
+        "durations_seconds": [4, 6, 8],
+        "estimated_prices_usd": {
+            "veo-3.1-fast-generate-001": {r: estimate_cost_usd(VEO_MODELS["fast"], r) for r in ("720p", "1080p")},
+            "veo-3.1-generate-001": {r: estimate_cost_usd(VEO_MODELS["quality"], r) for r in ("720p", "1080p", "4k")},
+        },
+        "notice": "Estimated published per-video price for one audio-enabled output. Provider billing and project access may differ.",
+    }
+
+
+@router.get("/generations", response_model=list[VeoGenerationOut])
+def list_veo_generations(request: Request, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    jobs = db.scalars(select(VeoGenerationJob).where(VeoGenerationJob.user_id == user.id)
+                      .order_by(VeoGenerationJob.id.desc()).limit(20)).all()
+    return [_veo_out(db, job, request) for job in jobs]
+
+
+@router.post("/generations", response_model=VeoGenerationOut, status_code=202)
+def create_veo_generation(data: VeoGenerationIn, request: Request,
+                          user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    try:
+        job = enqueue_generation(
+            db, user_id=user.id, prompt=data.prompt, model=data.model, aspect_ratio=data.aspect_ratio,
+            duration_seconds=data.duration_seconds, resolution=data.resolution,
+            input_media_id=data.input_media_id, request_key=data.request_key, confirm_cost=data.confirm_cost,
+        )
+        db.commit()
+    except VeoConfigurationError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Veo generation is not configured. Ask an administrator to configure Google Cloud access.")
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error))
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(select(VeoGenerationJob).where(
+            VeoGenerationJob.user_id == user.id, VeoGenerationJob.request_key == data.request_key
+        ))
+        if existing:
+            fingerprint = request_fingerprint(prompt=data.prompt, model=data.model, aspect_ratio=data.aspect_ratio,
+                duration_seconds=data.duration_seconds, resolution=data.resolution, input_media_id=data.input_media_id)
+            if existing.request_fingerprint == fingerprint:
+                return _veo_out(db, existing, request)
+            raise HTTPException(status_code=409, detail="This request key was already used for different generation settings.")
+        raise HTTPException(status_code=409, detail="A generation request is already in progress. Refresh its status before trying again.")
+    except Exception:
+        db.rollback()
+        raise
+    return _veo_out(db, job, request)
+
+
+@router.get("/generations/{job_id}", response_model=VeoGenerationOut)
+def get_veo_generation(job_id: int, request: Request, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    job = db.scalar(select(VeoGenerationJob).where(VeoGenerationJob.id == job_id, VeoGenerationJob.user_id == user.id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Generation job not found.")
+    return _veo_out(db, job, request)
+
+
+@router.post("/generations/{job_id}/cancel", response_model=VeoGenerationOut)
+def cancel_veo_generation(job_id: int, request: Request, user: User = Depends(require_role("creator")), db: Session = Depends(get_db)):
+    changed = db.execute(update(VeoGenerationJob).where(
+        VeoGenerationJob.id == job_id, VeoGenerationJob.user_id == user.id, VeoGenerationJob.status == "queued"
+    ).values(status="cancelled", active_slot=None, error_message="Cancelled before provider submission.", finished_at=utcnow(), updated_at=utcnow()))
+    db.commit()
+    if changed.rowcount != 1:
+        job = db.scalar(select(VeoGenerationJob).where(VeoGenerationJob.id == job_id, VeoGenerationJob.user_id == user.id))
+        if job is None:
+            raise HTTPException(status_code=404, detail="Generation job not found.")
+        raise HTTPException(status_code=409, detail="Generation can only be cancelled before provider submission.")
+    job = db.scalar(select(VeoGenerationJob).where(VeoGenerationJob.id == job_id, VeoGenerationJob.user_id == user.id))
+    return _veo_out(db, job, request)
 
 
 class VideoJobIn(BaseModel):

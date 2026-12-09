@@ -284,7 +284,7 @@ def test_preferences_are_explicit_reviewable_and_tenant_scoped(client, mint, ses
     observed = []
     plan = {"understood": "I heard the request.", "clarification": "What kind of post?", "steps": []}
     _set_plan(monkeypatch, plan)
-    monkeypatch.setattr(agent_router.gemini, "_call", lambda parts, **_kwargs: (observed.append(parts[0]["text"]) or json.dumps(plan)))
+    monkeypatch.setattr(agent_router.hey_os_groq_service, "plan", lambda prompt: (observed.append(prompt) or json.dumps(plan)))
     voice_ready = client.post("/api/agent/conversations", json={"message": "Create a post", "input_mode": "speech_transcript"}, headers=owner)
     assert voice_ready.status_code == 201
     assert voice_ready.json()["messages"][0]["input_mode"] == "speech_transcript"
@@ -295,6 +295,79 @@ def test_preferences_are_explicit_reviewable_and_tenant_scoped(client, mint, ses
     assert client.delete("/api/agent/preferences/writing_tone", headers=owner).status_code == 204
     with session_factory() as db:
         assert db.query(AgentPreference).count() == 0
+
+
+def test_hey_os_uses_groq_and_keeps_voice_plans_pending_approval(client, mint, session_factory, monkeypatch):
+    headers = _onboard(client, mint, sub="agent_hey_os_groq", role="creator")
+    plan = {"understood": "I heard your request.", "clarification": "", "steps": [{
+        "tool_name": "create_content_draft", "title": "Draft", "arguments": {
+            "title": "Launch draft", "caption": "A short launch post.", "platform": "instagram",
+        },
+    }]}
+    called = []
+    monkeypatch.setattr(agent_router, "settings", type("Settings", (), {"gemini_api_key": "gemini-test"})())
+    monkeypatch.setattr(agent_router.gemini, "check_rate_limit", lambda _user_id: None)
+    monkeypatch.setattr(agent_router.gemini, "_call", lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("voice must not use Gemini")))
+    monkeypatch.setattr(agent_router.hey_os_groq_service, "plan", lambda prompt: (called.append(prompt) or json.dumps(plan)))
+
+    response = client.post("/api/agent/conversations", json={
+        "message": "Create a launch post", "input_mode": "speech_transcript",
+    }, headers=headers)
+    assert response.status_code == 201
+    task = response.json()["plans"][0]["tasks"][0]
+    assert task["status"] == "pending_approval"
+    assert task["requires_approval"] is True
+    assert called and "Server tool registry" in called[0]
+    with session_factory() as db:
+        assert db.query(ContentDraft).count() == 0
+        assert db.query(AgentAuditEvent).filter_by(event="plan_created").count() == 1
+
+
+def test_typed_agent_planning_stays_on_gemini(client, mint, monkeypatch):
+    headers = _onboard(client, mint, sub="agent_typed_gemini", role="creator")
+    plan = {"understood": "I reviewed your request.", "clarification": "What should the post cover?", "steps": []}
+    observed = []
+    _set_plan(monkeypatch, plan)
+    monkeypatch.setattr(agent_router.gemini, "_call", lambda parts, **_kw: (observed.append(parts[0]["text"]) or json.dumps(plan)))
+    monkeypatch.setattr(agent_router.hey_os_groq_service, "plan", lambda *_a: (_ for _ in ()).throw(AssertionError("typed requests must not use Groq")))
+
+    response = client.post("/api/agent/conversations", json={"message": "Draft something for Instagram"}, headers=headers)
+    assert response.status_code == 201
+    assert observed
+
+
+def test_missing_groq_key_is_clear_and_does_not_fall_back(client, mint, monkeypatch):
+    from app.services import hey_os_groq_service
+
+    headers = _onboard(client, mint, sub="agent_groq_missing_key", role="creator")
+    monkeypatch.setattr(hey_os_groq_service, "settings", type("Settings", (), {"hey_os_groq_api_key": ""})())
+    gemini_calls = []
+    monkeypatch.setattr(agent_router.gemini, "_call", lambda *_a, **_kw: gemini_calls.append(True))
+    unauthenticated = client.post("/api/agent/conversations", json={
+        "message": "Make a draft", "input_mode": "speech_transcript",
+    })
+    assert unauthenticated.status_code == 401
+    response = client.post("/api/agent/conversations", json={
+        "message": "Make a draft", "input_mode": "speech_transcript",
+    }, headers=headers)
+    assert response.status_code == 503
+    assert "HEY_OS_GROQ_API_KEY" in response.json()["detail"]
+    assert not gemini_calls
+
+
+def test_groq_provider_error_is_returned_without_gemini_fallback(client, mint, monkeypatch):
+    from app.services.gemini_service import AIError
+
+    headers = _onboard(client, mint, sub="agent_groq_failure", role="creator")
+    gemini_calls = []
+    monkeypatch.setattr(agent_router.hey_os_groq_service, "plan", lambda _prompt: (_ for _ in ()).throw(AIError("Hey OS is temporarily rate limited. Please wait and try again.", 429)))
+    monkeypatch.setattr(agent_router.gemini, "_call", lambda *_a, **_kw: gemini_calls.append(True))
+    response = client.post("/api/agent/conversations", json={
+        "message": "Make a draft", "input_mode": "speech_transcript",
+    }, headers=headers)
+    assert response.status_code == 429
+    assert "rate limited" in response.json()["detail"]
+    assert not gemini_calls
 
 
 def test_agent_creates_video_project_only_after_approval_and_enforces_media_ownership(client, mint, session_factory, monkeypatch):

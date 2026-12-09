@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -46,3 +46,34 @@ class VideoProject(Base):
     timeline_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class VeoGenerationJob(Base):
+    """A single explicitly approved Google Veo generation; provider requests are never retried."""
+    __tablename__ = "veo_generation_jobs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_key", name="uq_veo_user_request_key"),
+        UniqueConstraint("user_id", "active_slot", name="uq_veo_user_active_slot"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    request_key: Mapped[str] = mapped_column(String(36))
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    prompt: Mapped[str] = mapped_column(Text)
+    input_media_id: Mapped[int | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True)
+    model: Mapped[str] = mapped_column(String(60))
+    aspect_ratio: Mapped[str] = mapped_column(String(5))
+    duration_seconds: Mapped[int] = mapped_column(Integer)
+    resolution: Mapped[str] = mapped_column(String(8))
+    estimated_cost_usd: Mapped[float] = mapped_column(Float)
+    cost_confirmed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    active_slot: Mapped[int | None] = mapped_column(Integer, nullable=True, default=1)
+    operation_name: Mapped[str] = mapped_column(String(500), default="")
+    output_media_id: Mapped[int | None] = mapped_column(ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True)
+    error_message: Mapped[str] = mapped_column(String(500), default="")
+    worker_locked_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -129,6 +129,38 @@ def test_ai_edit_planner_checks_media_types_and_attached_frame_data(monkeypatch)
     assert len(plan["highlight_suggestions"]) == 1
 
 
+def test_video_analysis_route_remains_on_gemini_not_hey_os_groq(session_factory, monkeypatch):
+    from app.models.media import MediaFile
+    from app.models.user import User
+    from app.routers import video as video_router
+
+    db = session_factory()
+    user = User(clerk_user_id="video_provider_isolation", name="Creator", role="creator")
+    db.add(user)
+    db.flush()
+    media = MediaFile(user_id=user.id, original_name="clip.mp4", stored_name="missing-clip.mp4", kind="video",
+                      mime="video/mp4", size_bytes=1000, tags="")
+    db.add(media)
+    db.commit()
+
+    observed = []
+    result = {"title": "Gemini edit", "aspect_ratio": "9:16", "clips": [], "audio_tracks": [],
+              "text_overlays": [], "subtitles": [], "scene_analysis": [], "highlight_suggestions": [],
+              "important_moments": []}
+    monkeypatch.setattr(video_router, "enforce_user_ai_limit", lambda *_a, **_kw: None)
+    monkeypatch.setattr(video_router.gemini, "check_rate_limit", lambda _user_id: None)
+    monkeypatch.setattr(video_router.gemini, "plan_video_edit", lambda **kwargs: (observed.append(kwargs) or result))
+    monkeypatch.setattr(video_router, "settings", type("Settings", (), {"gemini_model": "gemini-test"})())
+    monkeypatch.setattr("app.services.hey_os_groq_service.plan", lambda *_a: (_ for _ in ()).throw(AssertionError("video analysis must not use Groq")))
+
+    response = video_router.generate_ai_edit_plan(
+        video_router.AIPlanIn(instruction="Find highlights", media_ids=[media.id]), user=user, db=db,
+    )
+    assert response["model"] == "gemini-test"
+    assert observed and observed[0]["instruction"] == "Find highlights"
+    db.close()
+
+
 def test_ffmpeg_scene_detection_uses_bounded_chunks_and_absolute_timestamps(tmp_path, monkeypatch):
     from app.services import video_service
 

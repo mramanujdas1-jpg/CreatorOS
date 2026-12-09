@@ -1,0 +1,32 @@
+.creator-match-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.creator-match-card .row__main { flex: 1 1 30rem; min-width: 0; }
+.creator-match-card .row__title { margin-top: 0; }
+.creator-invite-dialog {
+  width: min(34rem, calc(100% - 2rem));
+  max-height: min(90vh, 42rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+}
+.creator-invite-dialog::backdrop { background: rgb(16 16 16 / 55%); }
+.creator-invite-dialog form { display: grid; gap: 0.7rem; }
+.creator-invite-dialog h2 { margin: 0; font-size: var(--text-xl); }
+.creator-invite-dialog .row__meta { margin: 0; }
+.creator-invite-dialog label { font-weight: 600; }
+.creator-invite-dialog .toolbar { justify-content: flex-end; margin-top: 0.5rem; }
+.creator-invite-dialog .form-error, #creator-results-list .form-error, #campaign-results-list .form-error, #collab-list .form-error { color: var(--danger); }
+.creator-match-card > .btn { align-self: center; }
+
+@media (max-width: 600px) {
+  .creator-match-card > .btn { width: 100%; }
+}

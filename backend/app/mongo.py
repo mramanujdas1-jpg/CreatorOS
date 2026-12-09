@@ -24,7 +24,7 @@ from .models.brand import BrandProduct, BrandProfile, Campaign, Collaboration, C
 from .models.media import MediaFile
 from .models.social import LinkedInContact, OAuthState, SocialConnection
 from .models.user import User
-from .models.video import VideoJob, VideoProject
+from .models.video import VeoGenerationJob, VideoJob, VideoProject
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,7 @@ ORDERED_MODELS = (
     AutomationRule,
     VideoProject,
     VideoJob,
+    VeoGenerationJob,
     ContentDraft,
     AgentConversation,
     AgentMessage,
