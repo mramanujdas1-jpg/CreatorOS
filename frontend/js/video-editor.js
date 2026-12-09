@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { API_BASE_URL } from "./config.js";
 import { getToken } from "./clerk.js";
 import { showToast } from "./shared/toast.js";
+import { cloneTimelineClip, reorderMainClips, splitTimelineClip } from "./video-timeline.mjs";
 
 const $ = (id) => document.getElementById(id);
 
@@ -68,6 +69,8 @@ const state = {
 };
 
 let veoPollTimer = null;
+const overlayPreviewElements = new Map();
+const audioPreviewElements = new Map();
 
 function uid() {
   return `c_${Math.random().toString(36).slice(2, 9)}`;
@@ -91,8 +94,8 @@ function snapshot() {
   });
 }
 
-function pushHistory() {
-  state.undoStack.push(snapshot());
+function pushHistory(before = snapshot()) {
+  state.undoStack.push(before);
   if (state.undoStack.length > 40) state.undoStack.shift();
   state.redoStack = [];
 }
@@ -702,18 +705,20 @@ function renderTimeline() {
 
       block.addEventListener("mousedown", (ev) => {
         ev.stopPropagation();
+        if (ev.button !== 0) return;
+        const before = snapshot();
         state.selectedId = clip.id;
         renderProperties();
-        renderTimeline();
-
-        if (def.key === "main_video") return;
+        tracksBox.querySelectorAll(".studio-clip").forEach((node) => node.classList.toggle("is-selected", node === block));
         const startX = ev.clientX;
         const origStart = start;
         let moved = false;
+        let currentX = startX;
         const onMove = (m) => {
+          currentX = m.clientX;
           const dx = m.clientX - startX;
           if (Math.abs(dx) > 3) moved = true;
-          const next = Math.max(0, Number((origStart + dx / state.pxPerSec).toFixed(2)));
+          const next = Math.max(0, Number((Math.round((origStart + dx / state.pxPerSec) * 10) / 10).toFixed(2)));
           if (def.key === "text" || def.key === "subtitles") {
             const span = clip.end_sec - clip.start_sec;
             clip.start_sec = next;
@@ -727,8 +732,12 @@ function renderTimeline() {
           window.removeEventListener("mousemove", onMove);
           window.removeEventListener("mouseup", onUp);
           if (moved) {
-            pushHistory();
-            syncPreview();
+            if (def.key === "main_video") {
+              const target = Math.max(0, origStart + (currentX - startX) / state.pxPerSec);
+              state.tracks.main_video = reorderMainClips(state.tracks.main_video, clip.id, target);
+            }
+            pushHistory(before);
+            renderAll();
           }
         };
         window.addEventListener("mousemove", onMove);
@@ -760,7 +769,7 @@ function syncPreview() {
   const t = state.playhead;
   const vEl = $("preview-video");
   const iEl = $("preview-image");
-  const ovEl = $("preview-overlay-img");
+  const overlaysEl = $("preview-overlays");
   const txtEl = $("preview-text");
   const subEl = $("preview-subtitle");
   const emptyEl = $("preview-empty");
@@ -810,20 +819,52 @@ function syncPreview() {
     }
   }
 
-  const ovClip = [...state.tracks.overlay, ...state.tracks.images].find((c) => t >= c.timeline_start && t <= c.timeline_start + (c.duration_sec || 5));
-  if (ovClip && !state.mutedTracks.overlay && ovClip.kind === "image") {
-    ovEl.hidden = false;
-    if (ovEl.dataset.src !== ovClip.url) {
-      ovEl.src = ovClip.url;
-      ovEl.dataset.src = ovClip.url;
+  const visibleOverlayIds = new Set();
+  const overlayClipIds = new Set([...state.tracks.overlay, ...state.tracks.images].map((clip) => clip.id));
+  [
+    ...state.tracks.overlay.map((clip) => ({ clip, track: "overlay" })),
+    ...state.tracks.images.map((clip) => ({ clip, track: "images" })),
+  ].forEach(({ clip, track }) => {
+    const active = !state.mutedTracks[track] && t >= clip.timeline_start && t <= clip.timeline_start + (clip.duration_sec || 5);
+    let node = overlayPreviewElements.get(clip.id);
+    if (!active) {
+      if (node) { node.hidden = true; if (node instanceof HTMLVideoElement) node.pause(); }
+      return;
     }
-    ovEl.style.width = `${Math.round((ovClip.scale || 0.4) * 100)}%`;
-    ovEl.style.left = `${Math.round((ovClip.x_pct ?? 0.55) * 100)}%`;
-    ovEl.style.top = `${Math.round((ovClip.y_pct ?? 0.1) * 100)}%`;
-    ovEl.style.opacity = String(ovClip.opacity ?? 1);
-  } else {
-    ovEl.hidden = true;
-  }
+    visibleOverlayIds.add(clip.id);
+    if (!node || (clip.kind === "video") !== (node instanceof HTMLVideoElement)) {
+      node?.remove();
+      node = document.createElement(clip.kind === "video" ? "video" : "img");
+      node.className = "studio-stage__overlay-asset";
+      if (node instanceof HTMLVideoElement) { node.muted = true; node.playsInline = true; }
+      else node.alt = "";
+      overlayPreviewElements.set(clip.id, node);
+      overlaysEl.append(node);
+    }
+    node.hidden = false;
+    if (node.dataset.src !== clip.url) { node.src = clip.url; node.dataset.src = clip.url; }
+    node.style.width = `${Math.round((clip.scale || 0.4) * 100)}%`;
+    node.style.left = `${Math.round((clip.x_pct ?? 0.55) * 100)}%`;
+    node.style.top = `${Math.round((clip.y_pct ?? 0.1) * 100)}%`;
+    node.style.opacity = String(clip.opacity ?? 1);
+    if (node instanceof HTMLVideoElement) {
+      const localTime = (clip.start_sec || 0) + t - clip.timeline_start;
+      if (Math.abs((node.currentTime || 0) - localTime) > 0.4) node.currentTime = localTime;
+      if (state.playing && node.paused) node.play().catch(() => {});
+      if (!state.playing && !node.paused) node.pause();
+    }
+  });
+  overlayPreviewElements.forEach((node, id) => {
+    if (!overlayClipIds.has(id)) {
+      node.pause?.();
+      node.remove();
+      overlayPreviewElements.delete(id);
+      return;
+    }
+    if (visibleOverlayIds.has(id)) return;
+    node.hidden = true;
+    if (node instanceof HTMLVideoElement) node.pause();
+  });
 
   const activeText = !state.mutedTracks.text && state.tracks.text.find((tx) => t >= tx.start_sec && t <= tx.end_sec);
   if (activeText) {
@@ -844,21 +885,39 @@ function syncPreview() {
     subEl.hidden = true;
   }
 
-  const aEl = $("preview-audio");
-  const activeAudio = !state.mutedTracks.audio && state.tracks.audio.find((au) => !au.mute && t >= au.timeline_start && t <= au.timeline_start + (au.duration_sec || 10));
-  if (activeAudio) {
-    if (aEl.dataset.src !== activeAudio.url) {
-      aEl.src = activeAudio.url;
-      aEl.dataset.src = activeAudio.url;
+  const activeAudioIds = new Set();
+  state.tracks.audio.forEach((audioClip) => {
+    const elapsed = t - audioClip.timeline_start;
+    const active = !state.mutedTracks.audio && !audioClip.mute && elapsed >= 0 && elapsed <= (audioClip.duration_sec || 10);
+    let audio = audioPreviewElements.get(audioClip.id);
+    if (!audio) {
+      audio = document.createElement("audio");
+      audio.preload = "metadata";
+      audioPreviewElements.set(audioClip.id, audio);
+      $("preview-audios").append(audio);
     }
-    aEl.volume = Math.min(1, activeAudio.volume ?? 0.45);
-    const targetAudioTime = (activeAudio.start_sec || 0) + (t - activeAudio.timeline_start);
-    if (Math.abs((aEl.currentTime || 0) - targetAudioTime) > 0.4) aEl.currentTime = targetAudioTime;
-    if (state.playing && aEl.paused) aEl.play().catch(() => {});
-    if (!state.playing && !aEl.paused) aEl.pause();
-  } else if (!aEl.paused) {
-    aEl.pause();
-  }
+    if (!active) { audio.pause(); return; }
+    activeAudioIds.add(audioClip.id);
+    if (audio.dataset.src !== audioClip.url) { audio.src = audioClip.url; audio.dataset.src = audioClip.url; }
+    const fadeIn = Math.max(0, Number(audioClip.fade_in || 0));
+    const fadeOut = Math.max(0, Number(audioClip.fade_out || 0));
+    const remaining = (audioClip.duration_sec || 10) - elapsed;
+    const fadeInGain = fadeIn ? Math.min(1, elapsed / fadeIn) : 1;
+    const fadeOutGain = fadeOut ? Math.min(1, remaining / fadeOut) : 1;
+    audio.volume = Math.min(1, (audioClip.volume ?? 0.45) * fadeInGain * fadeOutGain);
+    const targetTime = (audioClip.start_sec || 0) + elapsed;
+    if (Math.abs((audio.currentTime || 0) - targetTime) > 0.4) audio.currentTime = targetTime;
+    if (state.playing && audio.paused) audio.play().catch(() => {});
+    if (!state.playing && !audio.paused) audio.pause();
+  });
+  const audioClipIds = new Set(state.tracks.audio.map((clip) => clip.id));
+  audioPreviewElements.forEach((audio, id) => {
+    if (!audioClipIds.has(id)) {
+      audio.pause();
+      audio.remove();
+      audioPreviewElements.delete(id);
+    } else if (!activeAudioIds.has(id)) audio.pause();
+  });
 }
 
 function togglePlay() {
@@ -932,7 +991,7 @@ function renderProperties() {
       fieldInput("Trim start (sec)", "number", clip.start_sec, (v) => { pushHistory(); clip.start_sec = Math.max(0, Number(v)); reflowMainTrack(); renderAll(); }, { min: 0, step: 0.2 }),
       fieldInput("Trim end (sec)", "number", clip.end_sec, (v) => { pushHistory(); clip.end_sec = Math.max(clip.start_sec + 0.5, Number(v)); reflowMainTrack(); renderAll(); }, { min: 0.5, step: 0.2 }),
       fieldInput("Speed", "select", clip.speed || 1, (v) => { pushHistory(); clip.speed = Number(v); reflowMainTrack(); renderAll(); }, { options: [["0.5", "0.5x"], ["0.75", "0.75x"], ["1", "1.0x (Normal)"], ["1.25", "1.25x"], ["1.5", "1.5x"], ["2", "2.0x"]] }),
-      fieldInput("Volume", "range", clip.volume ?? 1, (v) => { clip.volume = Number(v); syncPreview(); }, { min: 0, max: 2, step: 0.05 }),
+      fieldInput("Volume", "range", clip.volume ?? 1, (v) => { pushHistory(); clip.volume = Number(v); syncPreview(); }, { min: 0, max: 2, step: 0.05 }),
       fieldInput("Mute clip audio", "checkbox", clip.mute, (v) => { pushHistory(); clip.mute = v; syncPreview(); }),
       fieldInput("Rotate", "select", clip.rotate || 0, (v) => { pushHistory(); clip.rotate = Number(v); syncPreview(); }, { options: [["0", "0°"], ["90", "90°"], ["180", "180°"], ["270", "270°"]] }),
       fieldInput("Visual filter", "select", clip.filter_preset || "none", (v) => { pushHistory(); clip.filter_preset = v; syncPreview(); }, { options: [["none", "None"], ["warm", "Warm"], ["cool", "Cool"], ["bw", "Black & White"], ["vivid", "Vivid"]] }),
@@ -941,19 +1000,21 @@ function renderProperties() {
   } else if (track === "overlay" || track === "images") {
     form.append(
       fieldInput("Timeline start (sec)", "number", clip.timeline_start, (v) => { pushHistory(); clip.timeline_start = Math.max(0, Number(v)); renderAll(); }, { min: 0, step: 0.2 }),
+      fieldInput("Source start (sec)", "number", clip.start_sec ?? 0, (v) => { pushHistory(); clip.start_sec = Math.max(0, Number(v)); renderAll(); }, { min: 0, step: 0.2 }),
       fieldInput("Duration (sec)", "number", clip.duration_sec, (v) => { pushHistory(); clip.duration_sec = Math.max(0.5, Number(v)); renderAll(); }, { min: 0.5, step: 0.2 }),
-      fieldInput("Scale", "range", clip.scale ?? 0.4, (v) => { clip.scale = Number(v); syncPreview(); }, { min: 0.15, max: 1, step: 0.05 }),
-      fieldInput("Opacity", "range", clip.opacity ?? 1, (v) => { clip.opacity = Number(v); syncPreview(); }, { min: 0.1, max: 1, step: 0.05 }),
-      fieldInput("Horizontal X (0-1)", "range", clip.x_pct ?? 0.55, (v) => { clip.x_pct = Number(v); syncPreview(); }, { min: 0, max: 0.9, step: 0.02 }),
-      fieldInput("Vertical Y (0-1)", "range", clip.y_pct ?? 0.1, (v) => { clip.y_pct = Number(v); syncPreview(); }, { min: 0, max: 0.9, step: 0.02 }),
+      fieldInput("Scale", "range", clip.scale ?? 0.4, (v) => { pushHistory(); clip.scale = Number(v); syncPreview(); }, { min: 0.15, max: 1, step: 0.05 }),
+      fieldInput("Opacity", "range", clip.opacity ?? 1, (v) => { pushHistory(); clip.opacity = Number(v); syncPreview(); }, { min: 0.1, max: 1, step: 0.05 }),
+      fieldInput("Horizontal X (0-1)", "range", clip.x_pct ?? 0.55, (v) => { pushHistory(); clip.x_pct = Number(v); syncPreview(); }, { min: 0, max: 0.9, step: 0.02 }),
+      fieldInput("Vertical Y (0-1)", "range", clip.y_pct ?? 0.1, (v) => { pushHistory(); clip.y_pct = Number(v); syncPreview(); }, { min: 0, max: 0.9, step: 0.02 }),
     );
   } else if (track === "audio") {
     form.append(
       fieldInput("Timeline start (sec)", "number", clip.timeline_start, (v) => { pushHistory(); clip.timeline_start = Math.max(0, Number(v)); renderAll(); }, { min: 0, step: 0.2 }),
+      fieldInput("Source start (sec)", "number", clip.start_sec ?? 0, (v) => { pushHistory(); clip.start_sec = Math.max(0, Number(v)); renderAll(); }, { min: 0, step: 0.2 }),
       fieldInput("Duration (sec)", "number", clip.duration_sec, (v) => { pushHistory(); clip.duration_sec = Math.max(0.5, Number(v)); renderAll(); }, { min: 0.5, step: 0.5 }),
-      fieldInput("Volume", "range", clip.volume ?? 0.45, (v) => { clip.volume = Number(v); syncPreview(); }, { min: 0, max: 1.5, step: 0.05 }),
-      fieldInput("Fade in (sec)", "number", clip.fade_in ?? 0.5, (v) => { pushHistory(); clip.fade_in = Math.max(0, Number(v)); }, { min: 0, max: 10, step: 0.2 }),
-      fieldInput("Fade out (sec)", "number", clip.fade_out ?? 1, (v) => { pushHistory(); clip.fade_out = Math.max(0, Number(v)); }, { min: 0, max: 10, step: 0.2 }),
+      fieldInput("Volume", "range", clip.volume ?? 0.45, (v) => { pushHistory(); clip.volume = Number(v); syncPreview(); }, { min: 0, max: 1.5, step: 0.05 }),
+      fieldInput("Fade in (sec)", "number", clip.fade_in ?? 0.5, (v) => { pushHistory(); clip.fade_in = Math.max(0, Number(v)); syncPreview(); }, { min: 0, max: 10, step: 0.2 }),
+      fieldInput("Fade out (sec)", "number", clip.fade_out ?? 1, (v) => { pushHistory(); clip.fade_out = Math.max(0, Number(v)); syncPreview(); }, { min: 0, max: 10, step: 0.2 }),
       fieldInput("Mute audio", "checkbox", clip.mute, (v) => { pushHistory(); clip.mute = v; syncPreview(); }),
     );
   } else if (track === "text") {
@@ -978,6 +1039,9 @@ function renderProperties() {
 
 // ---- AI Assistant Plan ----
 function applyAiPlan(plan) {
+  if (state.tracks.main_video.length || state.tracks.overlay.length || state.tracks.images.length || state.tracks.audio.length || state.tracks.text.length || state.tracks.subtitles.length) {
+    if (!window.confirm("Applying this AI plan replaces the current timeline. Save the project first if you want to keep this edit. Continue?")) return;
+  }
   pushHistory();
   const byId = Object.fromEntries(state.media.map((m) => [m.id, m]));
   state.title = plan.title || state.title;
@@ -1267,9 +1331,9 @@ export async function initVideoEditor() {
   $("media-folder-filter").addEventListener("change", (e) => { state.folderFilter = e.target.value; renderMediaList(); });
 
   $("studio-import-input").addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
+    const files = [...(e.target.files || [])];
     e.target.value = "";
-    await handleSelectedFile(file);
+    for (const file of files) await handleSelectedFile(file);
   });
 
   const dropzone = $("studio-dropzone");
@@ -1297,8 +1361,8 @@ export async function initVideoEditor() {
       });
     });
     dropzone.addEventListener("drop", async (e) => {
-      const file = e.dataTransfer?.files?.[0];
-      await handleSelectedFile(file);
+      const files = [...(e.dataTransfer?.files || [])];
+      for (const file of files) await handleSelectedFile(file);
     });
   }
 
@@ -1351,21 +1415,20 @@ export async function initVideoEditor() {
 
   $("btn-split-clip").addEventListener("click", () => {
     const found = findClip(state.selectedId);
-    if (!found || found.track !== "main_video") {
-      showToast("Select a Main Video clip to split at the playhead.", "error");
+    if (!found) {
+      showToast("Select a timeline clip to split at the playhead.", "error");
       return;
     }
-    const { index, clip } = found;
-    const localCut = clip.start_sec + (state.playhead - clip.timeline_start) * (clip.speed || 1);
-    if (localCut <= clip.start_sec + 0.4 || localCut >= clip.end_sec - 0.4) {
+    const { track, index, clip } = found;
+    const split = splitTimelineClip(track, clip, state.playhead, uid());
+    if (!split) {
       showToast("Move the playhead inside the selected clip first.", "error");
       return;
     }
     pushHistory();
-    const right = { ...clip, id: uid(), start_sec: Number(localCut.toFixed(2)) };
-    clip.end_sec = Number(localCut.toFixed(2));
-    state.tracks.main_video.splice(index + 1, 0, right);
-    reflowMainTrack();
+    state.tracks[track].splice(index, 1, split.left, split.right);
+    if (track === "main_video") reflowMainTrack();
+    state.selectedId = split.right.id;
     renderAll();
   });
 
@@ -1376,6 +1439,25 @@ export async function initVideoEditor() {
     state.tracks[found.track].splice(found.index, 1);
     if (found.track === "main_video") reflowMainTrack();
     state.selectedId = null;
+    renderAll();
+  });
+
+  $("btn-duplicate-clip").addEventListener("click", () => {
+    const found = findClip(state.selectedId);
+    if (!found) {
+      showToast("Select a clip on the timeline to duplicate it.", "error");
+      return;
+    }
+    pushHistory();
+    const { track, index, clip } = found;
+    const copy = cloneTimelineClip(track, clip, uid());
+    if (track === "main_video") {
+      state.tracks[track].splice(index + 1, 0, copy);
+      reflowMainTrack();
+    } else {
+      state.tracks[track].splice(index + 1, 0, copy);
+    }
+    state.selectedId = copy.id;
     renderAll();
   });
 

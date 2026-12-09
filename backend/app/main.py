@@ -1,5 +1,6 @@
 """Starts the CreatorOS API.  Run from the backend folder:  py -m uvicorn app.main:app --reload --port 8000"""
 from contextlib import asynccontextmanager
+import logging
 import re
 
 from fastapi import Depends, FastAPI
@@ -55,6 +56,10 @@ def _ensure_schema_columns() -> None:
     _ensure_column("users", "autopilot_paused", "BOOLEAN NOT NULL DEFAULT 0")
     _ensure_column("collaborations", "creator_user_id", "INTEGER REFERENCES users(id)")
     _ensure_column("collaborations", "creator_metrics_status", "VARCHAR(20) NOT NULL DEFAULT 'Not available'")
+    _ensure_column("collaborations", "creator_followers_shared", "INTEGER")
+    _ensure_column("collaborations", "creator_avg_views_shared", "INTEGER")
+    _ensure_column("collaborations", "creator_metrics_source", "VARCHAR(80) NOT NULL DEFAULT ''")
+    _ensure_column("collaborations", "creator_metrics_updated_at", "DATETIME")
     _ensure_column("brand_profiles", "goals", "VARCHAR(300) NOT NULL DEFAULT ''")
     _ensure_column("brand_profiles", "budget", "VARCHAR(60) NOT NULL DEFAULT ''")
     _ensure_column("brand_profiles", "onboarding_completed", "BOOLEAN NOT NULL DEFAULT 0")
@@ -70,6 +75,44 @@ def _ensure_schema_columns() -> None:
     _ensure_column("social_connections", "refresh_expires_at", "TIMESTAMP")
     _ensure_column("social_connections", "last_synced_at", "TIMESTAMP")
     _ensure_column("social_connections", "last_sync_error", "VARCHAR(300) NOT NULL DEFAULT ''")
+
+
+def _ensure_collaboration_indexes() -> None:
+    """Add cross-worker duplicate guards without deleting or rewriting existing invitations."""
+    if engine.dialect.name not in {"sqlite", "postgresql"}:
+        return
+    indexes = (
+        (
+            "uq_active_collab_campaign_creator", "seller_user_id, creator_user_id, campaign_id",
+            "creator_user_id IS NOT NULL AND campaign_id IS NOT NULL",
+            "seller_user_id, creator_user_id, campaign_id",
+        ),
+        (
+            "uq_active_collab_direct_creator", "seller_user_id, creator_user_id",
+            "creator_user_id IS NOT NULL AND campaign_id IS NULL",
+            "seller_user_id, creator_user_id",
+        ),
+    )
+    active = "status IN ('invited', 'applied', 'accepted')"
+    for name, columns, scope, group_by in indexes:
+        try:
+            with engine.begin() as conn:
+                duplicate = conn.execute(text(
+                    f"SELECT 1 FROM collaborations WHERE {scope} AND {active} "
+                    f"GROUP BY {group_by} HAVING COUNT(*) > 1 LIMIT 1"
+                )).first()
+                if duplicate:
+                    logging.getLogger("creatoros.schema").error(
+                        "Could not install %s because legacy active collaboration duplicates exist; "
+                        "no rows were changed. New requests still receive an application-level duplicate check.", name
+                    )
+                    continue
+                conn.execute(text(
+                    f"CREATE UNIQUE INDEX IF NOT EXISTS {name} ON collaborations ({columns}) "
+                    f"WHERE {scope} AND {active}"
+                ))
+        except Exception:
+            logging.getLogger("creatoros.schema").exception("Could not install collaboration duplicate guard %s", name)
 
 
 def _recover_stuck_video_jobs() -> None:
@@ -88,6 +131,7 @@ async def lifespan(app: FastAPI):
     _ensure_schema_columns()
     attach_mongo_sync(SessionLocal)
     hydrate_from_mongo(SessionLocal)
+    _ensure_collaboration_indexes()
     _recover_stuck_video_jobs()
     _recover_stuck_veo_jobs()
     scheduler = start_scheduler() if settings.scheduler_enabled else None

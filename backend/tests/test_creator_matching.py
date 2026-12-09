@@ -60,6 +60,146 @@ def test_creator_optin_verified_unverified_and_match_ranking(session_factory):
     db.close()
 
 
+def test_creator_search_filters_keywords_empty_states_and_pagination(client, mint, session_factory):
+    from conftest import auth
+    from app.models.brand import CreatorDealProfile
+    from app.models.user import User
+
+    seller = auth(mint(sub="directory_seller"))
+    assert client.post("/api/me/onboard", headers=seller, json={"name": "Directory Brand", "role": "seller"}).status_code == 201
+    assert client.put("/api/brand/profile", headers=seller, json={
+        "brand_name": "Directory Brand", "business_type": "skincare", "description": "Brand",
+        "target_audience": "Adults", "goals": "Test search", "budget": "$1,000",
+    }).status_code == 200
+
+    creators = [
+        ("directory_verified", "Asha Creator", CreatorDealProfile(
+            open_to_deals=True, niche="skincare", language="English, Hindi", location="Mumbai, India",
+            bio="cinematography educator", share_verified_metrics=True, verified_platform="youtube",
+            verified_followers=1200, verified_avg_views=800, verified_source="YouTube Data API",
+        )),
+        ("directory_unverified", "Arjun Creator", CreatorDealProfile(
+            open_to_deals=True, niche="tech", language="Hindi", location="Delhi, India", bio="camera reviews",
+            share_verified_metrics=False, self_reported_followers=5000, self_reported_avg_views=None,
+        )),
+        ("directory_unknown", "Nia Creator", CreatorDealProfile(
+            open_to_deals=True, niche="food", language="English", bio="recipes",
+        )),
+        ("directory_partial", "Ravi Creator", CreatorDealProfile(
+            open_to_deals=True, niche="tech", language="English", location="Pune", bio="hardware",
+            share_verified_metrics=True, verified_platform="youtube", verified_followers=2500,
+            verified_avg_views=None, verified_source="YouTube Data API",
+        )),
+        ("directory_incomplete", "Incomplete Creator", CreatorDealProfile(open_to_deals=True, niche="")),
+        ("directory_opted_out", "Private Creator", CreatorDealProfile(open_to_deals=False, niche="skincare")),
+        ("directory_no_profile", "Not Opted In", None),
+    ]
+    with session_factory() as db:
+        for sub, name, profile in creators:
+            user = User(clerk_user_id=sub, name=name, role="creator")
+            db.add(user)
+            db.flush()
+            if profile is not None:
+                profile.user_id = user.id
+                db.add(profile)
+        db.commit()
+
+    def lookup(query=""):
+        response = client.get(f"/api/brand/creators/search{query}", headers=seller)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    all_rows = lookup()
+    assert all_rows["eligible_total"] == 4
+    assert all_rows["incomplete_profile_total"] == 1
+    assert all_rows["total"] == 4
+    assert {item["name"] for item in all_rows["items"]} == {"Asha Creator", "Arjun Creator", "Nia Creator", "Ravi Creator"}
+    assert len({item["creator_user_id"] for item in all_rows["items"]}) == 4
+    unknown = next(item for item in all_rows["items"] if item["name"] == "Nia Creator")
+    assert unknown["followers"] is None and unknown["avg_views"] is None
+    assert unknown["metrics_status"] == "Not available"
+    partial = next(item for item in all_rows["items"] if item["name"] == "Ravi Creator")
+    assert partial["followers"] == 2500 and partial["avg_views"] is None
+    assert partial["metrics_status"] == "Verified"
+
+    assert {item["name"] for item in lookup("?min_followers=1000")["items"]} == {"Asha Creator", "Arjun Creator", "Ravi Creator"}
+    assert [item["name"] for item in lookup("?min_views=700")["items"]] == ["Asha Creator"]
+    assert [item["name"] for item in lookup("?niche=SKINCARE")["items"]] == ["Asha Creator"]
+    assert [item["name"] for item in lookup("?language=hInDi")["items"]] == ["Asha Creator", "Arjun Creator"]
+    assert [item["name"] for item in lookup("?location=mUmBaI")["items"]] == ["Asha Creator"]
+    assert [item["name"] for item in lookup("?q=ASHA")["items"]] == ["Asha Creator"]
+    assert [item["name"] for item in lookup("?q=EDUCATOR")["items"]] == ["Asha Creator"]
+    combined = lookup("?min_followers=1000&min_views=700&niche=skincare&language=HINDI&location=mumbai&q=cinematography")
+    assert [item["name"] for item in combined["items"]] == ["Asha Creator"]
+
+    first_page = lookup("?page=1&page_size=1")
+    second_page = lookup("?page=2&page_size=1")
+    assert first_page["total"] == 4 and first_page["total_pages"] == 4
+    assert len(first_page["items"]) == len(second_page["items"]) == 1
+    assert first_page["items"][0]["creator_user_id"] != second_page["items"][0]["creator_user_id"]
+    assert lookup("?min_followers=999999&page=1")["items"] == []
+
+
+def test_opt_in_requires_discovery_niche_and_search_is_seller_only(client, mint):
+    from conftest import auth
+    creator = auth(mint(sub="creator_missing_niche"))
+    assert client.post("/api/me/onboard", headers=creator, json={"name": "Creator", "role": "creator"}).status_code == 201
+    invalid = client.put("/api/brand/creator-profile", headers=creator, json={"open_to_deals": True, "niche": " "})
+    assert invalid.status_code == 422
+    assert client.get("/api/brand/creators/search", headers=creator).status_code == 403
+
+
+def test_active_collaboration_partial_indexes_install_and_compile_for_postgresql(session_factory, monkeypatch):
+    from sqlalchemy import Index, text, inspect
+    from sqlalchemy.dialects import postgresql
+    from sqlalchemy.schema import CreateIndex
+    from app import main as main_app
+    from app.models.brand import Collaboration
+
+    engine = session_factory.kw["bind"]
+    monkeypatch.setattr(main_app, "engine", engine)
+    main_app._ensure_collaboration_indexes()
+    installed = {index["name"] for index in inspect(engine).get_indexes("collaborations")}
+    assert {"uq_active_collab_campaign_creator", "uq_active_collab_direct_creator"} <= installed
+
+    indexes = (
+        Index("uq_active_collab_campaign_creator", Collaboration.__table__.c.seller_user_id, Collaboration.__table__.c.creator_user_id, Collaboration.__table__.c.campaign_id, unique=True,
+              sqlite_where=text("creator_user_id IS NOT NULL AND campaign_id IS NOT NULL AND status IN ('invited','applied','accepted')"),
+              postgresql_where=text("creator_user_id IS NOT NULL AND campaign_id IS NOT NULL AND status IN ('invited','applied','accepted')")),
+        Index("uq_active_collab_direct_creator", Collaboration.__table__.c.seller_user_id, Collaboration.__table__.c.creator_user_id, unique=True,
+              sqlite_where=text("creator_user_id IS NOT NULL AND campaign_id IS NULL AND status IN ('invited','applied','accepted')"),
+              postgresql_where=text("creator_user_id IS NOT NULL AND campaign_id IS NULL AND status IN ('invited','applied','accepted')")),
+    )
+    for index in indexes:
+        sql = str(CreateIndex(index).compile(dialect=postgresql.dialect())).lower()
+        assert "create unique index" in sql and "where" in sql
+        assert "status in ('invited','applied','accepted')" in sql
+
+
+def test_duplicate_index_migration_preserves_existing_active_collaborations(monkeypatch):
+    from sqlalchemy import create_engine, inspect, text
+    from app import main as main_app
+
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE collaborations (id INTEGER PRIMARY KEY, seller_user_id INTEGER, "
+            "creator_user_id INTEGER, campaign_id INTEGER, status VARCHAR(20))"
+        ))
+        connection.execute(text(
+            "INSERT INTO collaborations (seller_user_id, creator_user_id, campaign_id, status) "
+            "VALUES (1, 2, 3, 'invited'), (1, 2, 3, 'accepted')"
+        ))
+    monkeypatch.setattr(main_app, "engine", engine)
+    main_app._ensure_collaboration_indexes()
+    names = {index["name"] for index in inspect(engine).get_indexes("collaborations")}
+    with engine.connect() as connection:
+        preserved = connection.execute(text("SELECT COUNT(*) FROM collaborations")).scalar_one()
+    assert "uq_active_collab_campaign_creator" not in names
+    assert preserved == 2
+    engine.dispose()
+
+
 def test_creator_deal_profile_mongo_serialization_and_restoration(session_factory, monkeypatch):
     from app import mongo
     from app.models.brand import CreatorDealProfile

@@ -80,7 +80,7 @@ def test_collaboration_ownership_and_access_control(client, mint, session_factor
     creator_b = _onboard(client, mint, sub="creator_collab_b", role="creator", name="Creator B")
 
     for creator_headers in (creator_a, creator_b):
-        assert client.put("/api/brand/creator-profile", json={"open_to_deals": True}, headers=creator_headers).status_code == 200
+        assert client.put("/api/brand/creator-profile", json={"open_to_deals": True, "niche": "tech"}, headers=creator_headers).status_code == 200
 
     creator_a_id = client.get("/api/me", headers=creator_a).json()["id"]
     creator_b_id = client.get("/api/me", headers=creator_b).json()["id"]
@@ -124,6 +124,9 @@ def test_collaboration_ownership_and_access_control(client, mint, session_factor
     )
     assert res_a.status_code == 201
     cid_a = res_a.json()["id"]
+    assert res_a.json()["creator_followers"] is None
+    assert res_a.json()["creator_avg_views"] is None
+    assert res_a.json()["creator_metrics_status"] == "Not available"
 
     res_b = client.post(
         "/api/brand/collaborations",
